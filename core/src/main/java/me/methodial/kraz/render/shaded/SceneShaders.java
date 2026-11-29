@@ -14,15 +14,31 @@ public final class SceneShaders {
     private static final Logger LOG = LoggerFactory.getLogger("kraz");
 
     static ShaderInstance composite, bloomDown, bloomUp, grade, present;
+    private static ShaderInstance terrain;
 
     private SceneShaders() { }
 
     static boolean ready() { return composite != null && bloomDown != null && bloomUp != null && grade != null && present != null; }
 
+    /**
+     * The terrain shader scene blocks are drawn with ({@code kraz:terrain}): Vanilla's solid, cutout and translucent
+     * chunk shaders in one, sampling textures at the centroid (no seams along block edges under multisampling), with
+     * a part's colour grade. Null until shaders load, or if it failed to (Vanilla's are used then).
+     */
+    public static ShaderInstance terrain() {
+        return terrain;
+    }
+
     public static void onRegisterShaders(RegisterShadersEvent event) {
         // Forget the last load's programs first: the game closes them on reload, and a pass that fails to load
         // now must leave ready() false rather than the closed program in use.
-        composite = bloomDown = bloomUp = grade = present = null;
+        composite = bloomDown = bloomUp = grade = present = terrain = null;
+        try {
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                    ResourceLocation.fromNamespaceAndPath("kraz", "terrain"), DefaultVertexFormat.BLOCK), s -> terrain = s);
+        } catch (IOException | RuntimeException e) {
+            LOG.error("Kraz's terrain shader failed to load; scenes use Vanilla's: {}", e.toString());
+        }
         try {
             event.registerShader(load(event, "scene_composite"), s -> composite = s);
             event.registerShader(load(event, "scene_bloom_down"), s -> bloomDown = s);

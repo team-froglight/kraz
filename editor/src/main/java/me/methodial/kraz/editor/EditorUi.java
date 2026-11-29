@@ -20,19 +20,18 @@ final class EditorUi {
     private EditorUi() {
     }
 
-    /** A square icon button on the kit's dark face. */
+    /** A square icon button on the kit's dark face, a field's size (the kit's {@code icon-only}). */
     static Button icon(String icon, String tooltip, Runnable action) {
-        Button b = Button.pixel(icon, tooltip);
-        b.cls("kz-icon");
+        Button b = Button.pixel(icon, tooltip).dark();
         b.action(action);
         b.accessibleName(tooltip);
         return b;
     }
 
-    /** A text button on the kit's dark face. */
+    /** A text button on the kit's dark face, a field's size (the kit's {@code field}). */
     static Button label(String text, @Nullable String tooltip, Runnable action) {
-        Button b = new Button(text);
-        b.cls("kz-text");
+        Button b = new Button(text).dark();
+        b.cls("field");
         b.action(action);
         if (tooltip != null) {
             b.tooltip(tooltip);
@@ -40,12 +39,19 @@ final class EditorUi {
         return b;
     }
 
+    /** Shows a toggle button as on (the kit's green face) or off (its dark one). */
+    static void on(Button button, boolean on) {
+        if (button.hasCls("primary") != on) {
+            button.variant(on ? "primary" : "dark");
+        }
+    }
+
     static Node separator() {
-        return box(cls("kz-sep"));
+        return box(cls("ore-hairline", "vertical", "kz-sep"));
     }
 
     static Text heading(String text) {
-        return (Text) text(text).cls("kz-heading");
+        return (Text) text(text).cls("ore-heading", "dense");
     }
 
     static void setLabel(Button button, String text) {

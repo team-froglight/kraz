@@ -109,7 +109,11 @@ public final class Scene {
         for (SceneElement element : List.copyOf(main.elements())) {
             main.remove(element);
         }
-        main.setOffset(0, 0, 0).setPivot(0, 0, 0).setRotation(0, 0, 0).setScale(1).setAlpha(1).setVisible(true);
+        main.setOffset(0, 0, 0).setPivot(0, 0, 0).setRotation(0, 0, 0).setScale(1).setAlpha(1).setVisible(true)
+                .setEnvironment(null).setTint(1, 1, 1).setGrade(null).setMaterials(true);
+        if (main.geometry() != null) {
+            main.setGeometry(null);
+        }
         setEnvironment(SceneEnvironment.DEFAULT);
         background = 0;
         timeline.clear();
@@ -144,7 +148,9 @@ public final class Scene {
     public Scene setEnvironment(SceneEnvironment environment) {
         this.environment = environment;
         for (ScenePart part : parts) {
-            part.store().setEnvironment(environment);
+            if (!part.hasOwnEnvironment()) {
+                part.store().setEnvironment(environment);
+            }
         }
         return this;
     }

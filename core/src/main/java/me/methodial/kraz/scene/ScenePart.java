@@ -44,12 +44,108 @@ public final class ScenePart {
     private boolean matrixDirty = true;
     private long version;
 
+    private @Nullable SceneEnvironment environment;
+    private float tintR = 1, tintG = 1, tintB = 1;
+    private ColorGrade grade = ColorGrade.NONE;
+    private boolean materials = true;
+    private @Nullable PartGeometry geometry;
+    private int geometryRevision;
+
     private @Nullable SceneLevel level;
 
     ScenePart(Scene scene, String name) {
         this.scene = scene;
         this.name = name;
         this.store.setEnvironment(scene.environment());
+    }
+
+    // ------------------------------------------------------------------ look
+
+    /** This part's own environment (biome tints, shading), or null to follow the scene's. Rebuilds its geometry. */
+    public ScenePart setEnvironment(@Nullable SceneEnvironment value) {
+        environment = value;
+        store.setEnvironment(value != null ? value : scene.environment());
+        return this;
+    }
+
+    /** The environment this part's blocks are built with: its own, or the scene's. */
+    public SceneEnvironment environment() {
+        return environment != null ? environment : scene.environment();
+    }
+
+    boolean hasOwnEnvironment() {
+        return environment != null;
+    }
+
+    /** Multiplies the colour of this part's blocks when drawn (1, 1, 1 for none). Free to change every frame. */
+    public ScenePart setTint(float red, float green, float blue) {
+        if (tintR != red || tintG != green || tintB != blue) {
+            tintR = red;
+            tintG = green;
+            tintB = blue;
+            version++;
+        }
+        return this;
+    }
+
+    public float tintRed() {
+        return tintR;
+    }
+
+    public float tintGreen() {
+        return tintG;
+    }
+
+    public float tintBlue() {
+        return tintB;
+    }
+
+    /** A colour grade for this part's blocks, applied while drawing; {@code null} or {@link ColorGrade#NONE} for none. */
+    public ScenePart setGrade(@Nullable ColorGrade value) {
+        ColorGrade next = value == null ? ColorGrade.NONE : value;
+        if (!next.equals(grade)) {
+            grade = next;
+            version++;
+        }
+        return this;
+    }
+
+    public ColorGrade grade() {
+        return grade;
+    }
+
+    /**
+     * Whether shaded scenes treat this part's water, lava and light sources as what they are (default on). Off, they
+     * are drawn as plain surfaces: water stays ordinary translucent water and nothing glows. Rebuilds its geometry.
+     */
+    public ScenePart setMaterials(boolean value) {
+        if (materials != value) {
+            materials = value;
+            store.markAllDirty();
+            version++;
+        }
+        return this;
+    }
+
+    public boolean materials() {
+        return materials;
+    }
+
+    /** Geometry of your own baked with this part's blocks (see {@link PartGeometry}); set it again to rebuild it. */
+    public ScenePart setGeometry(@Nullable PartGeometry value) {
+        geometry = value;
+        geometryRevision++;
+        version++;
+        return this;
+    }
+
+    public @Nullable PartGeometry geometry() {
+        return geometry;
+    }
+
+    /** Changes every time {@link #setGeometry} is called. */
+    public int geometryRevision() {
+        return geometryRevision;
     }
 
     public Scene scene() {

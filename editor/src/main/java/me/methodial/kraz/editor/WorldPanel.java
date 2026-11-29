@@ -97,7 +97,7 @@ final class WorldPanel {
         for (int i = 0; i < SCALES.length; i++) {
             float value = SCALES[i];
             var b = EditorUi.label(SCALE_NAMES[i], value + " blocks per block", () -> p.setScale(value));
-            sync.add(() -> b.toggleCls("on", Math.abs(p.scale() - value) < 1e-4f));
+            sync.add(() -> EditorUi.on(b, Math.abs(p.scale() - value) < 1e-4f));
             presets.add(b);
         }
         r.add(presets);
@@ -118,7 +118,7 @@ final class WorldPanel {
 
         r.add(row(s(x -> x.gap(2).mt(4)),
                 EditorUi.label("View in world", "Close the editor to look at it. /kraz edit brings the editor back", viewInWorld).style(x -> x.grow().basis(0)),
-                EditorUi.label("Remove", "Take the scene out of the world", model::stopProjecting).cls("danger").style(x -> x.grow().basis(0))));
+                EditorUi.label("Remove", "Take the scene out of the world", model::stopProjecting).danger().style(x -> x.grow().basis(0))));
         r.add(text(String.format(Locale.ROOT, "Also: /kraz project <name> [pos] [scale] [yaw]")).cls("kz-muted"));
     }
 

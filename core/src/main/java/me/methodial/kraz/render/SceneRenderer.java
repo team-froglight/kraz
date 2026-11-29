@@ -61,6 +61,7 @@ public final class SceneRenderer implements AutoCloseable {
     private static final Matrix4f IDENTITY = new Matrix4f();
     private boolean meshesChanged;
     private boolean materialMasks;
+    private boolean cleanWater;
     private float alpha = 1;
     private static float drawingAlpha = 1;
 
@@ -154,6 +155,16 @@ public final class SceneRenderer implements AutoCloseable {
     }
 
     /**
+     * With material masks: draw water as depth only, leaving what lies behind it in the picture, for a pipeline that
+     * shades water itself from its mask (refracted, tinted, reflecting the sky). Parts whose
+     * {@link ScenePart#materials()} is off keep ordinary water.
+     */
+    public SceneRenderer setCleanWater(boolean on) {
+        cleanWater = on;
+        return this;
+    }
+
+    /**
      * Draws the scene.
      *
      * @param translucent also draw translucent block layers; off for depth-only passes such as shadow maps
@@ -190,17 +201,22 @@ public final class SceneRenderer implements AutoCloseable {
                 translucentStart = layers.size();
             }
             for (int i = 0; i < translucentStart; i++) {
-                drawLayer(i, PartMesh.LAYERS.get(i), view, projection, Pass.OPAQUE, null);
+                drawLayer(i, PartMesh.LAYERS.get(i), view, projection, Pass.OPAQUE, null, Mode.NORMAL);
             }
             if (light == Light.SCENE && RenderHooks.targetOverride != null) {
                 forceOpaqueAlpha(projection);
             }
             for (int i = 0; i < translucentStart; i++) {
-                drawLayer(i, PartMesh.LAYERS.get(i), view, projection, Pass.FADING, null);
+                drawLayer(i, PartMesh.LAYERS.get(i), view, projection, Pass.FADING, null, Mode.NORMAL);
             }
             drawDynamic(mc, time, partialTick);
             for (int i = translucentStart; translucent && i < layers.size(); i++) {
-                drawLayer(i, PartMesh.LAYERS.get(i), view, projection, Pass.ALL, null);
+                drawLayer(i, PartMesh.LAYERS.get(i), view, projection, Pass.ALL, null, Mode.NORMAL);
+            }
+            if (translucent) {
+                // Water of parts that bake masks lives in its own slot: as water, or depth only for clean water.
+                drawLayer(PartMesh.WATER, RenderType.translucent(), view, projection, Pass.ALL, null,
+                        cleanWater ? Mode.DEPTH : Mode.NORMAL);
             }
         } finally {
             drawingAlpha = previousAlpha;
@@ -225,9 +241,11 @@ public final class SceneRenderer implements AutoCloseable {
         try {
             FogRenderer.setupNoFog();
             RenderHooks.lightmapOverride = SceneLightmap.fullBright();
-            drawLayer(PartMesh.WATER, RenderType.cutout(), view, projection, Pass.ALL, MASK_WATER);
-            drawLayer(PartMesh.LAVA, RenderType.cutout(), view, projection, Pass.ALL, MASK_LAVA);
-            drawLayer(PartMesh.EMISSIVE, RenderType.cutout(), view, projection, Pass.ALL, MASK_LIGHT);
+            // Water's mask untextured, its alpha how much water there is (a waterfall thinning out); without the
+            // terrain shader, textured like the others.
+            drawLayer(PartMesh.WATER, RenderType.cutout(), view, projection, Pass.ALL, MASK_WATER, Mode.FLAT);
+            drawLayer(PartMesh.LAVA, RenderType.cutout(), view, projection, Pass.ALL, MASK_LAVA, Mode.NORMAL);
+            drawLayer(PartMesh.EMISSIVE, RenderType.cutout(), view, projection, Pass.ALL, MASK_LIGHT, Mode.NORMAL);
         } finally {
             RenderHooks.lightmapOverride = previousLightmap;
             RenderSystem.setShaderFogStart(fogStart);
@@ -290,8 +308,41 @@ public final class SceneRenderer implements AutoCloseable {
         RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
     }
 
-    /** @param tint replaces the colour modulator (used by the material masks), or null for white */
-    private void drawLayer(int layer, RenderType type, Matrix4f view, Matrix4f projection, Pass pass, float[] tint) {
+    /** How a layer is drawn. */
+    private enum Mode {
+        NORMAL,
+        /** Depth only, no colour (clean water). */
+        DEPTH,
+        /** Untextured: the vertex colour times the modulator, at the vertex alpha (water's mask). */
+        FLAT
+    }
+
+    /** Where Vanilla's shader for a chunk layer discards: cutout 0.1, mipped cutout 0.5, none for solid and translucent. */
+    private static float alphaCutoff(RenderType type) {
+        if (type == RenderType.cutoutMipped()) {
+            return 0.5f;
+        }
+        return type == RenderType.cutout() || type == RenderType.tripwire() ? 0.1f : 0f;
+    }
+
+    private static void set(ShaderInstance shader, String name, float x, float y, float z, float w) {
+        Uniform uniform = shader.getUniform(name);
+        if (uniform != null) {
+            uniform.set(x, y, z, w);
+            uniform.upload();
+        }
+    }
+
+    private static void set(ShaderInstance shader, String name, float x, float y, float z) {
+        Uniform uniform = shader.getUniform(name);
+        if (uniform != null) {
+            uniform.set(x, y, z);
+            uniform.upload();
+        }
+    }
+
+    /** @param tint replaces the colour modulator (used by the material masks), or null for each part's own tint */
+    private void drawLayer(int layer, RenderType type, Matrix4f view, Matrix4f projection, Pass pass, float[] tint, Mode mode) {
         boolean any = false;
         for (ScenePart part : scene.parts()) {
             PartMesh mesh = meshes.get(part);
@@ -309,9 +360,31 @@ public final class SceneRenderer implements AutoCloseable {
             RenderSystem.enableBlend();
             RenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
         }
+        // Kraz's terrain shader: Vanilla's chunk shaders in one, with centroid texture sampling (no seams along block
+        // edges under multisampling) and the parts' colour grades. Vanilla's own if it failed to load.
+        ShaderInstance terrain = me.methodial.kraz.render.shaded.SceneShaders.terrain();
+        if (terrain != null) {
+            RenderSystem.setShader(() -> terrain);
+        }
+        if (mode == Mode.DEPTH) {
+            RenderSystem.colorMask(false, false, false, false);
+        }
+        if (tint != null) {
+            // Masks: tested against the scene's depth, never writing it (the render type would).
+            RenderSystem.disableBlend();
+            RenderSystem.depthMask(false);
+        }
         ShaderInstance shader = RenderSystem.getShader();
         shader.setDefaultUniforms(VertexFormat.Mode.QUADS, view, projection, Minecraft.getInstance().getWindow());
         shader.apply();
+        if (shader == terrain) {
+            Uniform cutoff = shader.getUniform("AlphaCutoff");
+            if (cutoff != null) {
+                cutoff.set(alphaCutoff(type));
+                cutoff.upload();
+            }
+            set(shader, "Flat", 1f, 1f, 1f, mode == Mode.FLAT ? 1.4f : 0f);
+        }
         Uniform chunkOffset = shader.CHUNK_OFFSET;
         for (ScenePart part : scene.parts()) {
             PartMesh mesh = meshes.get(part);
@@ -327,9 +400,17 @@ public final class SceneRenderer implements AutoCloseable {
                 if (tint != null) {
                     shader.COLOR_MODULATOR.set(tint[0], tint[1], tint[2], 1.0f);
                 } else {
-                    shader.COLOR_MODULATOR.set(1.0f, 1.0f, 1.0f, alphaOf(part));
+                    shader.COLOR_MODULATOR.set(part.tintRed(), part.tintGreen(), part.tintBlue(), alphaOf(part));
                 }
                 shader.COLOR_MODULATOR.upload();
+            }
+            if (shader == terrain) {
+                // Masks keep their pure colours.
+                me.methodial.kraz.scene.ColorGrade grade = tint != null ? me.methodial.kraz.scene.ColorGrade.NONE : part.grade();
+                int mist = grade.mistRgb();
+                set(shader, "Grade", grade.desaturate(), grade.mist(), 0f, 0f);
+                set(shader, "GradeMist", ((mist >> 16) & 0xFF) / 255f, ((mist >> 8) & 0xFF) / 255f, (mist & 0xFF) / 255f);
+                set(shader, "GradeMul", grade.red(), grade.green(), grade.blue());
             }
             frustum.set(clip.set(projection).mul(partModelView));
             mesh.draw(layer, chunkOffset, frustum);
@@ -339,6 +420,9 @@ public final class SceneRenderer implements AutoCloseable {
         }
         shader.clear();
         VertexBuffer.unbind();
+        if (mode == Mode.DEPTH) {
+            RenderSystem.colorMask(true, true, true, true);
+        }
         type.clearRenderState();
         if (pass == Pass.FADING) {
             RenderSystem.disableBlend();

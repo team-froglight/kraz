@@ -76,7 +76,7 @@ final class LibraryPanel {
             ItemView icon = new ItemView(entry.icon);
             icon.decorations(false);
             icon.style(x -> x.full());
-            Node tile = box(cls("kz-tile"), icon);
+            Node tile = box(cls("ore-tile", "kz-tile"), icon);
             tile.tooltip(entry.name + "\n" + entry.id);
             if (entry.id.equals(model.idText)) {
                 tile.state("selected", true);

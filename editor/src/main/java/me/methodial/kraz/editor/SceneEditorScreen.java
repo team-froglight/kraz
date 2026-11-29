@@ -347,13 +347,13 @@ public class SceneEditorScreen extends UIScreen {
         body.removeFromParent();
 
         Button dockButton = Button.pixel(floating ? "arrow-left" : "kz-frame", floating ? "Dock it" : "Float it as a window");
-        dockButton.cls("kz-win-btn");
+        dockButton.glyph();
         dockButton.action(() -> {
             layout.place(id, floating ? id.home : Place.FLOAT);
             layout.save();
         });
         Button close = Button.pixel("close", "Hide (Window menu brings it back)");
-        close.cls("kz-win-btn");
+        close.glyph();
         close.action(() -> {
             layout.place(id, Place.HIDDEN);
             layout.save();
@@ -526,9 +526,9 @@ public class SceneEditorScreen extends UIScreen {
         name.onChange(text -> model.sceneName = text);
 
         Button worldButton = icon("world", "kz-world", "Show in the world", () -> togglePanel(PanelId.WORLD));
-        chromeSyncers.add(() -> worldButton.toggleCls("on", model.projection() != null));
+        chromeSyncers.add(() -> EditorUi.on(worldButton, model.projection() != null));
         Button libraryButton = icon("library", "grid", "Library: every block, item and entity (Tab)", () -> togglePanel(PanelId.LIBRARY));
-        chromeSyncers.add(() -> libraryButton.toggleCls("on", layout.visible(PanelId.LIBRARY)));
+        chromeSyncers.add(() -> EditorUi.on(libraryButton, layout.visible(PanelId.LIBRARY)));
 
         Node bar = box(cls("kz-card", "kz-top"));
         for (String menu : new String[]{"File", "Edit", "View", "Add", "Window", "Help"}) {
@@ -685,13 +685,13 @@ public class SceneEditorScreen extends UIScreen {
                 icon("gizmo-scale", "kz-scale", "Scale gizmo (S)", () -> model.gizmo = Gizmo.SCALE)};
         chromeSyncers.add(() -> {
             for (Tool t : Tool.values()) {
-                tools[t.ordinal()].toggleCls("on", model.tool == t);
+                EditorUi.on(tools[t.ordinal()], model.tool == t);
             }
             for (Gizmo g : Gizmo.values()) {
-                gizmos[g.ordinal()].toggleCls("on", model.gizmo == g);
+                EditorUi.on(gizmos[g.ordinal()], model.gizmo == g);
             }
         });
-        return box(cls("kz-card", "kz-tools"), tools[0], tools[1], tools[2], box(cls("kz-hsep")), gizmos[0], gizmos[1], gizmos[2]);
+        return box(cls("kz-card", "kz-tools"), tools[0], tools[1], tools[2], box(cls("ore-hairline", "kz-hsep")), gizmos[0], gizmos[1], gizmos[2]);
     }
 
     /** Blender's navigation column: the axis gizmo, then zoom and pan handles (drag them), lens and framing. */
@@ -707,10 +707,10 @@ public class SceneEditorScreen extends UIScreen {
             camera.pan(-d[0] * perUnit, d[1] * perUnit);
         });
         Button lens = icon("nav-lens", "kz-camera", "Perspective or orthographic (5)", () -> camera.setOrthographic(!camera.orthographic()));
-        chromeSyncers.add(() -> lens.toggleCls("on", !camera.orthographic()));
+        chromeSyncers.add(() -> EditorUi.on(lens, !camera.orthographic()));
         Button frame = icon("frame", "kz-frame", "Frame the selection (F)", model::frameSelection);
         Button grid = icon("grid", "grid", "Ground grid", this::toggleGrid);
-        chromeSyncers.add(() -> grid.toggleCls("on", layout.grid));
+        chromeSyncers.add(() -> EditorUi.on(grid, layout.grid));
         return box(cls("kz-nav-col"), gizmo, box(cls("kz-card", "kz-nav-buttons"), zoom, pan, lens, frame, grid));
     }
 
@@ -775,10 +775,10 @@ public class SceneEditorScreen extends UIScreen {
             }
         });
         Button loop = icon("loop", "kz-loop", "Loop", () -> t.setLoop(!t.loop()));
-        syncers.add(() -> loop.toggleCls("on", t.loop()));
+        syncers.add(() -> EditorUi.on(loop, t.loop()));
         Button auto = EditorUi.label("Auto key", "When on, every edit to an animated value writes a key at the current time", () -> model.autoKey = !model.autoKey);
         auto.id("auto-key");
-        syncers.add(() -> auto.toggleCls("on", model.autoKey));
+        syncers.add(() -> EditorUi.on(auto, model.autoKey));
 
         Select<Easing> easing = new Select<>();
         for (Easing e : Easing.values()) {
@@ -841,7 +841,7 @@ public class SceneEditorScreen extends UIScreen {
 
     private Node entry(@Nullable Object object, String name, String icon, boolean child, @Nullable ScenePart visibility) {
         boolean selected = model.selection() == object;
-        Node row = box(cls("kz-row", "clickable"));
+        Node row = box(cls("ore-row", "dense", "clickable"));
         if (child) {
             row.cls("child");
         }
@@ -887,7 +887,7 @@ public class SceneEditorScreen extends UIScreen {
         inspectorSyncers.clear();
         for (Row row : model.rows()) {
             switch (row.kind) {
-                case HEADER -> r.add(text(row.label).cls(r.childCount() == 0 ? "kz-title" : "kz-heading"));
+                case HEADER -> r.add(text(row.label).cls(r.childCount() == 0 ? "kz-title" : "ore-heading", "dense"));
                 case FLOAT -> r.add(box(cls("kz-prop"), text(row.label).cls("kz-prop-label"), numberField(row, 0), keyDiamond(row)));
                 case VEC3, EULER -> {
                     Node fields = box(cls("kz-prop-fields"));
@@ -909,7 +909,7 @@ public class SceneEditorScreen extends UIScreen {
                     TextField f = new TextField(row.text.get());
                     f.cls("kz-wide");
                     f.maxLength(32767);
-                    f.onChange(value -> f.style(x -> x.fg(model.applyText(row, value) ? me.methodial.apothecary.style.Color.hex("#ffffff") : EditorStyles.DANGER)));
+                    f.onChange(value -> f.style(x -> x.fg(model.applyText(row, value) ? me.methodial.apothecary.theme.Tokens.TEXT : me.methodial.apothecary.theme.Tokens.DANGER)));
                     r.add(EditorUi.heading(row.label), f);
                 }
             }
@@ -974,7 +974,7 @@ public class SceneEditorScreen extends UIScreen {
                 {"Esc", "Leave a field, a window, the tool, the selection, then the editor"}};
         Node list = box(cls("kz-list"));
         for (String[] k : keys) {
-            list.add(box(cls("kz-shortcut"), text(k[0]).cls("kz-chip"), text(k[1]).cls("kz-muted")));
+            list.add(box(cls("kz-shortcut"), text(k[0]).cls("ore-chip", "kz-chip"), text(k[1]).cls("kz-muted")));
         }
         return list;
     }
