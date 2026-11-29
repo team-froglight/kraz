@@ -293,6 +293,22 @@ public final class ShadedScene implements AutoCloseable {
         return this;
     }
 
+    /**
+     * The shadow casters' version, for a scene whose casters seldom change (a map of islands): while it, the light's
+     * step and the shadow sphere stay as they were, the shadow map from the last frame is used again rather than
+     * drawn, which spares drawing everything a second time each frame. Change it whenever anything that casts a
+     * shadow changes. Negative (the default): drawn every frame.
+     */
+    public ShadedScene shadowVersion(long version) {
+        shadowVersion = version;
+        return this;
+    }
+
+    private long shadowVersion = -1, drawnShadowVersion = Long.MIN_VALUE;
+    private final Matrix4f drawnShadowMat = new Matrix4f();
+    /** Whether the shadow target holds a map (false once it is made or resized). */
+    private boolean shadowValid;
+
     /** Render scale against the GUI rectangle's real pixels: 1 is one to one, above 1 supersamples (up to 2). */
     public ShadedScene resolution(float scale) {
         resolution = Math.max(0.25f, Math.min(2f, scale));
@@ -362,17 +378,23 @@ public final class ShadedScene implements AutoCloseable {
             RenderSystem.enableDepthTest();
             RenderSystem.depthMask(true);
 
-            // the sun's view: only depth matters
-            shadow.setClearColor(1f, 1f, 1f, 1f);
-            shadow.clear(Minecraft.ON_OSX);
-            shadow.bindWrite(true);
-            RenderSystem.setProjectionMatrix(shadowProj, VertexSorting.ORTHOGRAPHIC_Z);
-            modelView.identity().mul(shadowView);
-            RenderSystem.applyModelViewMatrix();
-            // Vanilla render types bind "the main render target" themselves; point that at each pass's target.
-            RenderHooks.targetOverride = shadow;
-            content.draw(pose, buffers, Pass.SHADOW);
-            buffers.endBatch();
+            // the sun's view: only depth matters (the last one again, when nothing it shows has changed)
+            boolean reuse = shadowVersion >= 0 && shadowValid && shadowVersion == drawnShadowVersion && shadowMat.equals(drawnShadowMat);
+            if (!reuse) {
+                shadow.setClearColor(1f, 1f, 1f, 1f);
+                shadow.clear(Minecraft.ON_OSX);
+                shadow.bindWrite(true);
+                RenderSystem.setProjectionMatrix(shadowProj, VertexSorting.ORTHOGRAPHIC_Z);
+                modelView.identity().mul(shadowView);
+                RenderSystem.applyModelViewMatrix();
+                // Vanilla render types bind "the main render target" themselves; point that at each pass's target.
+                RenderHooks.targetOverride = shadow;
+                content.draw(pose, buffers, Pass.SHADOW);
+                buffers.endBatch();
+                shadowValid = true;
+                drawnShadowVersion = shadowVersion;
+                drawnShadowMat.set(shadowMat);
+            }
             profiler.mark(scope, "shadow");
 
             // the camera's view, in the surfaces' own colours
@@ -467,8 +489,13 @@ public final class ShadedScene implements AutoCloseable {
     private void allocate(int pw, int ph) {
         if (scene == null) scene = new TextureTarget(pw, ph, true, Minecraft.ON_OSX);
         else if (scene.width != pw || scene.height != ph) scene.resize(pw, ph, Minecraft.ON_OSX);
-        if (shadow == null) shadow = new TextureTarget(shadowSize, shadowSize, true, Minecraft.ON_OSX);
-        else if (shadow.width != shadowSize) shadow.resize(shadowSize, shadowSize, Minecraft.ON_OSX);
+        if (shadow == null) {
+            shadow = new TextureTarget(shadowSize, shadowSize, true, Minecraft.ON_OSX);
+            shadowValid = false;
+        } else if (shadow.width != shadowSize) {
+            shadow.resize(shadowSize, shadowSize, Minecraft.ON_OSX);
+            shadowValid = false;
+        }
         hdr.resize(pw, ph);
         material.resize(pw, ph);
         cloudTarget.resize((pw + 1) / 2, (ph + 1) / 2);
