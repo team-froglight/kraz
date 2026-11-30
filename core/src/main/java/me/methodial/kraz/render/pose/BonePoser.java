@@ -61,10 +61,27 @@ public final class BonePoser {
         }
         // Only the entity's own model is posed, not models drawn later for passengers or layers.
         end();
-        Map<String, ModelPart> bones = BONES.computeIfAbsent(model, BonePoser::discover);
+        Map<String, ModelPart> bones = bones(model);
         if (listener != null) {
             listener.accept(bones.keySet());
         }
+        offset(bones, offsets);
+    }
+
+    /** The bones of a model by name, as offered to scenes. */
+    public static Map<String, ModelPart> bones(EntityModel<?> model) {
+        return BONES.computeIfAbsent(model, BonePoser::discover);
+    }
+
+    /** The bones below a baked layer's root, by their path in it. */
+    public static Map<String, ModelPart> bones(ModelPart root) {
+        Map<String, ModelPart> bones = new LinkedHashMap<>();
+        walk(root, "", bones, Collections.newSetFromMap(new IdentityHashMap<>()));
+        return bones;
+    }
+
+    /** Adds rotation offsets in degrees to the bones of those names; unknown names are ignored. */
+    public static void offset(Map<String, ModelPart> bones, Map<String, Vector3f> offsets) {
         for (Map.Entry<String, Vector3f> entry : offsets.entrySet()) {
             ModelPart part = bones.get(entry.getKey());
             if (part != null) {

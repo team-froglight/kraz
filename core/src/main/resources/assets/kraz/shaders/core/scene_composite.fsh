@@ -26,6 +26,7 @@ uniform vec3 SkyColor;
 uniform vec2 ScreenSize;
 uniform float Time;
 uniform float SunSize;
+uniform float RoundSun;       // 1 for Unbound's round sun and moon, 0 for the pictures
 uniform float CloudHeight;
 uniform vec2 Fog;             // haze start, end (blocks)
 uniform vec2 ShadowInfo;      // shadow map size (texels), its depth range (blocks)
@@ -201,6 +202,35 @@ vec3 sunDisk(vec3 V) {
     if (q.x < 0.0) return vec3(0.0);
     vec3 c = texture(Sampler4, vec2(q.x, 1.0 - q.y)).rgb;
     return pow(c, vec3(2.2)) * 4.0 * sunVisibility;
+}
+
+// ------------------------------------------------------------------ the round sun and moon (gbuffers_skybasic.glsl, SUN_MOON_STYLE 2)
+
+float GetHorizonFactor(float XdotU) {
+    float horizon = clamp((XdotU + 0.1) * 10.0, 0.0, 1.0);
+    horizon *= horizon;
+    return horizon * horizon * (3.0 - 2.0 * horizon);
+}
+
+vec3 roundSunMoon(vec3 col, vec3 V, float VdotS) {
+    const float size1 = 0.9975, size2 = 400.0;
+    if (abs(VdotS) <= size1) return col;
+    float mixer = sqrt1(clamp01(size2 * (abs(VdotS) - size1)));
+    if (VdotS > 0.0) {
+        return mix(col, vec3(0.9, 0.5, 0.3) * 25.0, pow2(mixer) * GetHorizonFactor(SdotU));
+    }
+    mixer = max0(mixer - 0.25) * 1.33333 * GetHorizonFactor(-SdotU);
+    vec2 coord = (V / (abs(V.y) + length(V.xz))).xz * 0.1 + 0.617;
+    float noise = texture(Sampler3, coord).g + texture(Sampler3, coord * 2.5).g * 0.7 + texture(Sampler3, coord * 5.0).g * 0.5;
+    vec3 moon = vec3(0.38, 0.4, 0.5) * (1.2 - (0.2 + 0.2 * sqrt1(clamp01(nightFactor))) * max0(noise - 0.75) * 1.7);
+    float phase = floor(MoonPhase + 0.5);
+    if (phase < 0.5) return mix(col, moon * 4.0, mixer);
+    // the shadow across the disc: the same direction turned a little along the sun's path, either way by phase
+    float turn = abs(phase - 4.0) < 0.5 ? 0.0 : (phase > 4.0 ? -0.0055 : 0.0055) * 6.2831853;
+    vec3 side = normalize(cross(SunDir, vec3(0.0, 0.0, 1.0)) + vec3(1e-5, 0.0, 0.0));
+    float across = dot(V, normalize(SunDir + side * tan(turn)));
+    mixer *= pow2(1.0 - min(pow(abs(across), 750.0) * 2.45, 1.0));
+    return mix(col, moon * (abs(phase - 4.0) < 0.5 ? 10.0 : 8.5), mixer);
 }
 
 // ------------------------------------------------------------------ clouds (Unbound's volumetric clouds)
@@ -536,7 +566,9 @@ void main() {
     float dist = Fog.y * 4.0;
     if (cover < 0.999) {
         float skyUp = skyV.y, skySun = dot(skyV, SunDir);
-        col = GetSky(skyUp, skySun, dither, true, true) + GetStars(skyV, skyUp, skySun) + sunDisk(skyV) + moonDisk(skyV);
+        col = GetSky(skyUp, skySun, dither, true, true) + GetStars(skyV, skyUp, skySun);
+        if (RoundSun > 0.5) col = roundSunMoon(col, skyV, skySun);
+        else col += sunDisk(skyV) + moonDisk(skyV);
         vec4 c = texture(Sampler8, uv);   // worked out at half size
         col = mix(col, c.rgb, c.a);
         behind = col;
@@ -550,9 +582,16 @@ void main() {
         float NdotL = max0(dot(n, lightDir));
         float shadow = NdotL > 0.0 ? sunShadow(pos, n, NdotL) : 0.0;
         float ao = occlusion(pos, n, dist);
-        // sunlight where it reaches, sky light from above everywhere, as Complementary mixes them
-        vec3 sceneLighting = lightColor * NdotL * shadow * shadowTime + ambientColor * (0.75 + 0.25 * n.y) * ao
-                + blockLight(pos, n) * (0.5 + 0.5 * ao);
+        // Unbound's surface light (mainLighting.glsl): faces shaded by their direction, more sun on east and west and
+        // at noon on north and south, a little of it bounced into the shade; sun and block light add up as squares
+        float absE2 = pow2(abs(n.x)), absN = abs(n.z);
+        float directionShade = (0.75 + 0.25 * n.y) * (1.0 - 0.1 * absE2) * (1.0 + 0.075 * absN);
+        vec3 sunM = lightColor * (1.0 + absE2 * 0.75);
+        vec3 ambientM = mix(ambientColor, sunM, 0.05 * absN);
+        sunM *= 1.0 + pow(noonFactor, 20.0) * (pow2(absN) * 0.8 - absE2 * 0.2);
+        vec3 sunAndSky = sunM * NdotL * shadow * shadowTime + ambientM;
+        vec3 blocks = blockLight(pos, n);
+        vec3 sceneLighting = directionShade * ao * sqrt(sunAndSky * sunAndSky + blocks * blocks);
         col = albedo * sceneLighting;
         vec4 material = texture(Sampler7, uv);
         if (material.r > 0.004) {

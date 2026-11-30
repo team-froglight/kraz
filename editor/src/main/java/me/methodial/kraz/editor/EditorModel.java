@@ -15,6 +15,8 @@ import me.methodial.kraz.scene.element.BlockElement;
 import me.methodial.kraz.scene.element.ElementProperty;
 import me.methodial.kraz.scene.element.EntityElement;
 import me.methodial.kraz.scene.element.ItemElement;
+import me.methodial.kraz.scene.element.PlayerElement;
+import me.methodial.kraz.scene.element.PosedElement;
 import me.methodial.kraz.scene.element.SceneElement;
 import me.methodial.kraz.scene.element.TransformedElement;
 import me.methodial.kraz.world.WorldProjection;
@@ -390,6 +392,14 @@ public final class EditorModel {
         ScenePart part = targetPart();
         select(part.add(new EntityElement(BuiltInRegistries.ENTITY_TYPE.get(id))).setPosition(spawnPoint(part)));
         setStatus("Added entity; its bones show up in the inspector");
+    }
+
+    /** The local player, posable; needs no world. */
+    public void addPlayerElement() {
+        checkpoint();
+        ScenePart part = targetPart();
+        select(part.add(new PlayerElement()).setPosition(spawnPoint(part)));
+        setStatus("Added player; its bones show up in the inspector");
     }
 
     public void addPart() {
@@ -775,6 +785,9 @@ public final class EditorModel {
                     rotationRow(rows, label, binding, p.getter(), p.setter());
                 }
             }
+        }
+        if (element instanceof PosedElement<?> posed && posed.boneNames().isEmpty()) {
+            header(rows, "Bones appear once drawn");
         }
         if (element instanceof EntityElement entity) {
             action(rows, () -> "Pose: " + entity.pose().name().toLowerCase(), () -> {

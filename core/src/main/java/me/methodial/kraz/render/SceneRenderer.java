@@ -59,6 +59,9 @@ public final class SceneRenderer implements AutoCloseable {
     private final Matrix4f inverse = new Matrix4f();
     private final FrustumIntersection frustum = new FrustumIntersection();
     private static final Matrix4f IDENTITY = new Matrix4f();
+    /** Off every axis, so no model's faces are edge-on to it. */
+    private static final Vector3f UNLIT_LIGHT = new Vector3f(0.5377f, 0.6689f, 0.5131f).mul(1.0e4f);
+    private static final Vector3f UNLIT_LIGHT_BACK = new Vector3f(UNLIT_LIGHT).negate();
     private boolean meshesChanged;
     private boolean materialMasks;
     private boolean cleanWater;
@@ -193,6 +196,9 @@ public final class SceneRenderer implements AutoCloseable {
                 Lighting.setupLevel();
             } else if (light == Light.UNLIT) {
                 RenderHooks.lightmapOverride = SceneLightmap.fullBright();
+                // Entity shaders add up two directional lights and clamp at 1 (light.glsl, which does not normalize
+                // them): two opposite, enormous ones reach that for every normal, leaving entities their own colours.
+                RenderSystem.setShaderLights(UNLIT_LIGHT, UNLIT_LIGHT_BACK);
             }
 
             List<RenderType> layers = PartMesh.LAYERS;

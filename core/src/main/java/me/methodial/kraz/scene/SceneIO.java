@@ -7,6 +7,8 @@ import me.methodial.kraz.camera.SceneCamera;
 import me.methodial.kraz.scene.element.BlockElement;
 import me.methodial.kraz.scene.element.EntityElement;
 import me.methodial.kraz.scene.element.ItemElement;
+import me.methodial.kraz.scene.element.ModelElement;
+import me.methodial.kraz.scene.element.PlayerElement;
 import me.methodial.kraz.scene.element.SceneElement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -266,6 +268,8 @@ public final class SceneIO {
             case BlockElement.TYPE -> BlockElement.load(element);
             case EntityElement.TYPE -> EntityElement.load(element);
             case ItemElement.TYPE -> ItemElement.load(element);
+            case ModelElement.TYPE -> ModelElement.load(element);
+            case PlayerElement.TYPE -> PlayerElement.load(element);
             default -> null;
         };
     }

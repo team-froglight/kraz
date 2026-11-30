@@ -29,6 +29,7 @@ import me.methodial.kraz.scene.ScenePart;
 import me.methodial.kraz.scene.element.BlockElement;
 import me.methodial.kraz.scene.element.EntityElement;
 import me.methodial.kraz.scene.element.ItemElement;
+import me.methodial.kraz.scene.element.PosedElement;
 import me.methodial.kraz.scene.element.SceneElement;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -599,6 +600,7 @@ public class SceneEditorScreen extends UIScreen {
                     .item(null, "Block (brush)", null, model::addBlockElement)
                     .item(null, "Item (brush)", null, model::addItemElement)
                     .item(null, "Entity (brush)", null, model::addEntityElement)
+                    .item(null, "Player", null, model::addPlayerElement)
                     .separator()
                     .item("grid", "From the library…", "Tab", () -> togglePanel(PanelId.LIBRARY));
             case "Window" -> {
@@ -832,7 +834,7 @@ public class SceneEditorScreen extends UIScreen {
         for (ScenePart part : scene.parts()) {
             r.add(entry(part, part.name(), "kz-part", false, part));
             for (SceneElement element : part.elements()) {
-                String icon = element instanceof EntityElement ? "kz-entity" : element instanceof ItemElement ? "kz-item"
+                String icon = element instanceof EntityElement || element instanceof PosedElement ? "kz-entity" : element instanceof ItemElement ? "kz-item"
                         : element instanceof BlockElement ? "kz-block" : "kz-part";
                 r.add(entry(element, element.name().isEmpty() ? element.getClass().getSimpleName() : element.name(), icon, true, null));
             }

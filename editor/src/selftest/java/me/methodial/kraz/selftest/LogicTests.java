@@ -13,6 +13,12 @@ import me.methodial.kraz.scene.SceneIO;
 import me.methodial.kraz.scene.ScenePart;
 import me.methodial.kraz.scene.element.BlockElement;
 import me.methodial.kraz.scene.element.EntityElement;
+import me.methodial.kraz.scene.element.ModelElement;
+import me.methodial.kraz.scene.element.PlayerElement;
+import com.mojang.authlib.GameProfile;
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.resources.ResourceLocation;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -455,6 +461,11 @@ final class LogicTests {
         cow.putString("id", "minecraft:cow");
         cow.putInt("Age", -100);
         main.add(new EntityElement(cow)).setPosition(4, 2, 4).setYaw(77).setHeadPitch(-12);
+        main.add(new PlayerElement()).setName("steve").setProfile(new GameProfile(new UUID(1, 2), "Steve")).setPosition(6, 2, 4).setYaw(40)
+                .setSneak(0.5f).setSquash(0.8f).setPivotHeight(0.9f).setBone("rightArm", -90, 0, 10);
+        main.add(new ModelElement(ModelLayers.SHEEP, ResourceLocation.withDefaultNamespace("textures/entity/sheep/sheep.png")))
+                .addLayer(ModelLayers.SHEEP_FUR, ResourceLocation.withDefaultNamespace("textures/entity/sheep/sheep_fur.png"))
+                .setName("sheep").setPosition(7, 2, 4).setOpacity(0.5f).setBone("head", 30, 0, 0);
 
         ScenePart arm = scene.part("arm");
         arm.setBlock(new BlockPos(5, 5, 5), Blocks.PISTON.defaultBlockState());
@@ -469,6 +480,8 @@ final class LogicTests {
         t.rotation(arm).key(0, new Quaternionf()).key(40, new Quaternionf().rotateXYZ(0.1f, 0.2f, 0.3f), Easing.STEP);
         t.scale(arm).key(0, 0.1f).key(20, 1f, Easing.IN_EXPO);
         t.alpha(arm).key(0, 0f).key(20, 1f);
+        t.property(main.elements().stream().filter(e -> e.name().equals("steve")).findFirst().orElseThrow(), "bone/leftArm")
+                .key(0, new Vector3f()).key(20, new Vector3f(-45, 0, 0));
         t.floatTrack(v -> {
         }).key(0, 0f).key(10, 1f); // custom: intentionally not saved
         t.setLength(120).setLoop(false).setSpeed(0.5f);
@@ -495,7 +508,7 @@ final class LogicTests {
         c.eq("blockstate properties survive", original.main().getBlockState(new BlockPos(0, 2, 0)), fromFile.main().getBlockState(new BlockPos(0, 2, 0)));
         c.eq("block entity data survives", original.main().store().getBlockEntityData(new BlockPos(2, 2, 0)),
                 fromFile.main().store().getBlockEntityData(new BlockPos(2, 2, 0)));
-        c.eq("bound tracks are saved, custom ones are not", 6, fromFile.timeline().tracks().size());
+        c.eq("bound tracks are saved, custom ones are not", 7, fromFile.timeline().tracks().size());
 
         // Animation must *behave* identically after a round trip, not just hold equal keys.
         boolean same = true;

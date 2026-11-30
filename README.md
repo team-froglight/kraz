@@ -52,7 +52,7 @@ SceneExporter.exportPng(scene, path, 2048, 2048, RenderSettings.HIGH_QUALITY);
 | --- | --- |
 | `Scene` | Parts + camera + environment + timeline. Holds no GPU resources. |
 | `ScenePart` | A group of blocks that moves as one, with its own offset, rotation, pivot, scale, alpha and visibility. Animating a part never rebuilds geometry. |
-| `SceneElement` | Something drawn every frame: `BlockElement` (free-moving block model), `ItemElement`, `EntityElement` (posable), `LiveEntityElement` (a real-world entity such as the player), or your own implementation. |
+| `SceneElement` | Something drawn every frame: `BlockElement` (free-moving block model), `ItemElement`, `EntityElement` (posable), `PlayerElement` and `ModelElement` (posable, and need no world), `LiveEntityElement` (a real-world entity such as the player), or your own implementation. |
 | `SceneCamera` | Orbit camera, orthographic (default) or perspective. |
 | `SceneEnvironment` | Lighting (`FULL_BRIGHT` or flood-filled `COMPUTED`), time of day, biome tints. |
 | `Timeline` | Keyframe tracks with easing, plus timed events with optional undo for scrubbing. |

@@ -1,0 +1,7 @@
+core/scene_composite.fsh, core/scene_grade.fsh, core/scene_present.fsh and textures/scene/noise.png contain code and
+material ported and modified from Complementary Shaders - Unbound (r5.10) and Reimagined by EminGT (Complementary
+Development), https://www.complementary.dev: the sky, the round sun and moon, stars, time of day and light colours,
+surface lighting (lib/lighting/mainLighting.glsl), volumetric clouds, shadow filter, tonemap, colour grading and FXAA.
+
+Those parts are not covered by Kraz's MIT licence. They are used with permission from the Complementary team; the
+Complementary License Agreement 1.8 applies to them (complementary-license.txt beside this file).
