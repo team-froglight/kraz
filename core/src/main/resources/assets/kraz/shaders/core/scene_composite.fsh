@@ -26,6 +26,7 @@ uniform vec3 SkyColor;
 uniform vec2 ScreenSize;
 uniform float Time;
 uniform float SunSize;
+uniform float ShaftStrength;  // how much of the light shafts shows
 uniform float RoundSun;       // 1 for Unbound's round sun and moon, 0 for the pictures
 uniform float CloudHeight;
 uniform vec2 Fog;             // haze start, end (blocks)
@@ -52,6 +53,8 @@ float sqrt2(float x) { x = 1.0 - x; x *= x; x *= x; return 1.0 - x; }
 float sqrt3(float x) { x = 1.0 - x; x *= x; x *= x; x *= x; return 1.0 - x; }
 float smoothstep1(float x) { return x * x * (3.0 - 2.0 * x); }
 float GetLuminance(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+// Unbound builds its picture in gamma space and turns the whole of it linear at once (composite1.glsl)
+vec3 toLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 float ign(vec2 p) { return fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y)); }
 
 // ------------------------------------------------------------------ time of day
@@ -176,7 +179,7 @@ vec3 moonDisk(vec3 V) {
     float phase = floor(MoonPhase + 0.5);
     vec2 cell = vec2(mod(phase, 4.0), floor(phase / 4.0));
     vec3 c = texture(Sampler5, (cell + vec2(q.x, 1.0 - q.y)) / vec2(4.0, 2.0)).rgb;
-    return pow(c, vec3(2.2)) * 1.6 * (1.0 - 0.85 * sunVisibility);
+    return c * pow(1.6 * (1.0 - 0.85 * sunVisibility), 1.0 / 2.2);
 }
 
 // ------------------------------------------------------------------ stars (stars.glsl, NIGHT_STAR_AMOUNT 2)
@@ -201,7 +204,7 @@ vec3 sunDisk(vec3 V) {
     vec2 q = onBillboard(V, SunDir, SunSize);
     if (q.x < 0.0) return vec3(0.0);
     vec3 c = texture(Sampler4, vec2(q.x, 1.0 - q.y)).rgb;
-    return pow(c, vec3(2.2)) * 4.0 * sunVisibility;
+    return c * pow(4.0 * sunVisibility, 1.0 / 2.2);
 }
 
 // ------------------------------------------------------------------ the round sun and moon (gbuffers_skybasic.glsl, SUN_MOON_STYLE 2)
@@ -492,7 +495,7 @@ vec3 shadeWater(vec3 pos, vec3 n, vec3 V, float shadow, float dither, vec3 light
     vec4 back = texture(Sampler0, q);
     vec3 seen = pow(back.rgb / max(back.a, 1e-3), vec3(2.2)) * lighting;
     seen = mix(behind, seen, back.a);
-    vec3 light = lightColor * shadow * shadowTime + ambientColor;
+    vec3 light = toLinear(lightColor * shadow * shadowTime + ambientColor);
     vec3 body = vec3(0.02, 0.13, 0.2) * light;   // Unbound's blue-teal
     vec3 col = mix(seen * vec3(0.12, 0.42, 0.62), body, 0.55);
     // the ripples' light and shade, as the sky lights their slopes
@@ -500,7 +503,7 @@ vec3 shadeWater(vec3 pos, vec3 n, vec3 V, float shadow, float dither, vec3 light
     vec3 R = reflect(V, nw);
     float NdotV = max0(dot(normalize(n + nw), -V));
     float fresnel = 0.08 + 0.8 * pow(1.0 - NdotV, 4.0);
-    vec3 sky = GetSky(max(R.y, 0.02), dot(R, SunDir), dither, false, false);
+    vec3 sky = toLinear(GetSky(max(R.y, 0.02), dot(R, SunDir), dither, false, false));
     col = mix(col, sky * vec3(0.65, 0.82, 0.95), fresnel);
     vec3 H = normalize(lightDir - V);
     col += lightColor * pow(max0(dot(nw, H)), 400.0) * 24.0 * shadow * shadowTime * fresnel;
@@ -569,9 +572,12 @@ void main() {
         col = GetSky(skyUp, skySun, dither, true, true) + GetStars(skyV, skyUp, skySun);
         if (RoundSun > 0.5) col = roundSunMoon(col, skyV, skySun);
         else col += sunDisk(skyV) + moonDisk(skyV);
-        vec4 c = texture(Sampler8, uv);   // worked out at half size
+        // worked out at half size, its steps dithered: four bilinear taps average the dither's 4 by 4 pattern away
+        vec2 t = 1.0 / vec2(textureSize(Sampler8, 0));
+        vec4 c = 0.25 * (texture(Sampler8, uv + t * vec2(-1.0, -1.0)) + texture(Sampler8, uv + t * vec2(1.0, -1.0))
+                + texture(Sampler8, uv + t * vec2(-1.0, 1.0)) + texture(Sampler8, uv + t * vec2(1.0, 1.0)));
         col = mix(col, c.rgb, c.a);
-        behind = col;
+        behind = col = toLinear(col);
     }
     if (depth < 1.0) {
         vec3 pos = worldAt(uv, depth);
@@ -590,9 +596,10 @@ void main() {
         vec3 ambientM = mix(ambientColor, sunM, 0.05 * absN);
         sunM *= 1.0 + pow(noonFactor, 20.0) * (pow2(absN) * 0.8 - absE2 * 0.2);
         vec3 sunAndSky = sunM * NdotL * shadow * shadowTime + ambientM;
-        vec3 blocks = blockLight(pos, n);
+        vec3 blocks = pow(blockLight(pos, n), vec3(1.0 / 2.2));   // given as linear light
         vec3 sceneLighting = directionShade * ao * sqrt(sunAndSky * sunAndSky + blocks * blocks);
-        col = albedo * sceneLighting;
+        sceneLighting = toLinear(sceneLighting);
+        col = albedo * sceneLighting;   // (gamma albedo times lighting) to the 2.2, as Unbound ends up with
         vec4 material = texture(Sampler7, uv);
         if (material.r > 0.004) {
             col = shadeWater(pos, n, V, shadow, dither, sceneLighting, behind, depth, clamp01(material.a));
@@ -603,10 +610,10 @@ void main() {
         else if (material.b > 0.004) col = shadeLight(col, albedo);
 
         float haze = smoothstep(Fog.x, Fog.y, dist);
-        col = mix(col, GetSky(VdotU, VdotS, dither, false, true), haze);
+        col = mix(col, toLinear(GetSky(VdotU, VdotS, dither, false, true)), haze);
         col = mix(behind, col, cover);
     }
 
-    col += texture(Sampler9, uv).rgb;   // the light shafts, worked out at half size
+    col += texture(Sampler9, uv).rgb * ShaftStrength;   // the light shafts, worked out at half size
     fragColor = vec4(col, soften);
 }

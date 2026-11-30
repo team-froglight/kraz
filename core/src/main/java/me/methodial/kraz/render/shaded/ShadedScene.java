@@ -115,6 +115,7 @@ public final class ShadedScene implements AutoCloseable {
     private float resolution = 1f;
     private float bloom = 0.1f;
     private boolean roundSun;
+    private float shafts = 1f;
     private float shiftX, shiftY;
     /** Frosted rectangles (GUI units, x y w h each), blurred behind panels drawn over the scene. */
     private static final int MAX_FROST = 8;
@@ -233,6 +234,12 @@ public final class ShadedScene implements AutoCloseable {
     /** Unbound's own round sun and shaded moon instead of the pictures ({@link #sunTexture}, {@link #moon}'s phase still counts). */
     public ShadedScene roundSun(boolean on) {
         roundSun = on;
+        return this;
+    }
+
+    /** How much of the light shafts shows, 0..1; less for a scene with little to cast them, where they only add haze. */
+    public ShadedScene shafts(float strength) {
+        shafts = Math.max(0f, strength);
         return this;
     }
 
@@ -606,6 +613,7 @@ public final class ShadedScene implements AutoCloseable {
         s.safeGetUniform("ScreenSize").set((float) hdr.width, (float) hdr.height);
         s.safeGetUniform("Time").set(time);
         s.safeGetUniform("SunSize").set(sunSize);
+        s.safeGetUniform("ShaftStrength").set(shafts);
         s.safeGetUniform("RoundSun").set(roundSun ? 1f : 0f);
         s.safeGetUniform("CloudHeight").set(Float.isNaN(cloudHeight) ? -1e9f : cloudHeight);
         s.safeGetUniform("Fog").set(fogStart, fogEnd);
