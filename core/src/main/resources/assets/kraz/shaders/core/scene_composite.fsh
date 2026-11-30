@@ -38,6 +38,7 @@ uniform vec3 ShadowCenter;    // the middle of the shadowed world, where light s
 uniform float MoonPhase;      // 0 full .. 4 new .. 7
 uniform float LightCount;
 uniform float CloudScale;     // above 1: smaller clouds, for a little world
+uniform float CloudSea;       // above 0: Kraz's sea of clouds instead, its shapes this many times the usual size
 uniform float Mode;           // 1 only the clouds, 2 only the light shafts (each at half size), 0 the lighting with both
 
 in vec2 uv;
@@ -332,6 +333,107 @@ vec4 GetVolumetricClouds(float cloudAltitude, vec3 nPlayerPos, float VdotS, floa
     return volumetricClouds;
 }
 
+// ------------------------------------------------------------------ a sea of clouds (Kraz's own: heaped, lit and shadowed by the sun)
+
+/** Smooth value noise, one cell per unit, out of the noise picture. */
+float seaNoise(vec3 p) {
+    vec3 i = floor(p), f = p - i;
+    f = f * f * (3.0 - 2.0 * f);
+    vec2 at = i.xy + f.xy + 0.5;
+    float a = texture(Sampler3, (at + vec2(37.0, 17.0) * i.z) / 128.0).r;
+    float b = texture(Sampler3, (at + vec2(37.0, 17.0) * (i.z + 1.0)) / 128.0).r;
+    return mix(a, b, f.z);
+}
+
+/** The same, flat: one look at the picture. */
+float seaNoise2(vec2 p) {
+    vec2 i = floor(p), f = p - i;
+    return texture(Sampler3, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 128.0).r;
+}
+
+float seaBillow(vec3 p) { return 1.0 - abs(seaNoise(p) * 2.0 - 1.0); }
+
+/** Bottom and top of the layer. */
+vec2 seaLayer() { return vec2(CloudHeight - 7.0, CloudHeight + 8.0); }
+
+/** How much cloud there is at a point: 1 dense, 0 none, and below 0 how far above it all this is (in layers). Far off the small shapes are left out. */
+float seaDensity(vec3 p, int octaves) {
+    vec2 layer = seaLayer();
+    float h = (p.y - layer.x) / (layer.y - layer.x);
+    if (h < 0.0) return 1.0;
+    vec3 q = (p + vec3(0.45, 0.0, 0.2) * Time) / CloudSea;
+    float cover = seaNoise2(q.xz / 46.0 + 3.5) * 0.62 + seaNoise2(q.xz / 19.0 + 49.5) * 0.38;
+    float top = mix(0.28, 0.98, smoothstep(0.26, 0.74, cover));
+    float body = (top - h) * 1.5;
+    if (body < -0.8) return (body + 0.7) / 1.5;
+    // heaps on heaps, each rounded off
+    float heap = seaBillow(q / 10.0) * 0.5;
+    if (octaves > 1) heap += seaBillow(q / 4.3 + 7.0) * 0.3;
+    if (octaves > 2) heap += seaBillow(q / 1.9 + 13.0) * 0.17;
+    if (octaves > 3) heap += seaBillow(q / 0.85 + 23.0) * 0.1;
+    if (octaves > 4) heap += seaNoise(q / 0.4 + 31.0) * 0.07;
+    return clamp((body + (heap - 0.58) * 1.45) * 4.0, 0.0, 1.0);
+}
+
+vec4 seaOfClouds(vec3 ro, vec3 rd, float dither) {
+    const float reach = 620.0;
+    vec2 layer = seaLayer();
+    float VdotS = dot(rd, SunDir);
+    if (rd.y > -0.0005) return vec4(GetSky(rd.y, VdotS, dither, true, false), 0.0);
+    float t = max((layer.y - ro.y) / rd.y, 0.0);
+    float end = (layer.x - ro.y) / rd.y;
+    // far off the sea becomes the sky it meets
+    vec3 far = GetSky(max(rd.y, -0.02), VdotS, dither, true, false);
+    if (t > reach) return vec4(far, 1.0);
+
+    // towards the light, but never so level that everything lies in shadow
+    vec3 toLight = normalize(vec3(lightDir.x, max(lightDir.y, 0.3), lightDir.z));
+    vec3 high = GetSky(0.9, -0.2, 0.5, false, false);
+    vec3 ambientHigh = mix(ambientColor, high, 0.45) * 0.7, ambientLow = mix(ambientColor, high, 0.7) * 0.64;
+    float ahead = max0(sunVisibility > 0.5 ? VdotS : -VdotS);
+    vec3 sun = lightColor * (1.0 + 0.6 * pow(ahead, 5.0)) * 0.92;
+    float silver = pow(ahead, 14.0);
+
+    vec3 col = vec3(0.0);
+    float through = 1.0, depth = 0.0, seen = 0.0;
+    float stepLength = max(0.5, t * 0.012);
+    t += stepLength * dither;
+    for (int i = 0; i < 72; i++) {
+        vec3 p = ro + rd * t;
+        int octaves = t < 34.0 ? 5 : t < 70.0 ? 4 : t < 170.0 ? 3 : 2;
+        float d = seaDensity(p, octaves);
+        if (d > 0.003) {
+            // how much cloud lies between here and the light
+            float shade = 0.0;
+            shade += max0(seaDensity(p + toLight * 1.0, 3)) * 1.1;
+            if (through > 0.12) {
+                shade += max0(seaDensity(p + toLight * 3.2, 2)) * 2.2;
+                shade += max0(seaDensity(p + toLight * 7.0, 1)) * 3.6;
+            } else shade *= 2.0;
+            float lit = exp(-shade * 0.95) * 0.85 + exp(-shade * 0.2) * 0.15;
+            float h = clamp((p.y - layer.x) / (layer.y - layer.x), 0.0, 1.0);
+            // thin edges let the sun through
+            float edge = 1.0 - d;
+            vec3 c = mix(ambientLow, ambientHigh, smoothstep(0.0, 0.85, h)) + sun * lit * (0.75 + silver * edge * 1.4);
+            float a = 1.0 - exp(-d * stepLength * 1.5);
+            col += c * a * through;
+            depth += t * a * through;
+            seen += a * through;
+            through *= 1.0 - a;
+            if (through < 0.04) break;
+        }
+        // well above the heaps there is nothing to miss
+        stepLength = max(max(0.5, t * 0.012) * (d > 0.003 ? 1.0 : 1.3), -d * (layer.y - layer.x) * 0.8);
+        t += stepLength;
+        if (t > end || t > reach) break;
+    }
+    // below there is only more cloud, in shade
+    col += mix(ambientLow, far * 0.8, 0.45) * through;
+    depth += min(t, reach) * through;
+    float haze = 1.0 - exp(-pow(depth / 260.0, 1.5));
+    return vec4(mix(col, far, haze), 1.0);
+}
+
 // ------------------------------------------------------------------ positions and normals
 
 vec3 worldAt(vec2 p, float depth) {
@@ -534,6 +636,7 @@ vec4 clouds(float dither) {
     // starts just above the cloud layer, wherever it meets it: a sea of clouds to the edges.
     vec3 near = worldAt(uv, 0.0);
     vec3 ray = normalize(worldAt(uv, 1.0) - near);
+    if (CloudSea > 0.0) return seaOfClouds(Ortho > 0.5 ? near : CameraPos, ray, dither);
     float top = CloudHeight + 16.0 / CloudScale;
     vec3 from = Ortho > 0.5 ? near + ray * ((top - near.y) / min(ray.y, -1e-4) - 1.0) : CameraPos;
     if (Ortho > 0.5 && ray.y >= -1e-4) return vec4(0.0);
@@ -575,7 +678,8 @@ void main() {
         // worked out at half size, its steps dithered: nine taps average the dither's pattern away
         vec2 t = 1.0 / vec2(textureSize(Sampler8, 0));
         vec4 c = vec4(0.0);
-        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) c += texture(Sampler8, uv + t * vec2(i, j) * 1.6) / 9.0;
+        float apart = CloudSea > 0.0 ? 0.9 : 1.6;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) c += texture(Sampler8, uv + t * vec2(i, j) * apart) / 9.0;
         col = mix(col, c.rgb, c.a);
         behind = col = toLinear(col);
     }

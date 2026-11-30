@@ -25,6 +25,7 @@
         { "name": "MoonPhase", "type": "float", "count": 1, "values": [ 0.0 ] },
         { "name": "LightCount", "type": "float", "count": 1, "values": [ 0.0 ] },
         { "name": "CloudScale", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "CloudSea", "type": "float", "count": 1, "values": [ 0.0 ] },
         { "name": "Mode", "type": "float", "count": 1, "values": [ 0.0 ] }
     ]
 }

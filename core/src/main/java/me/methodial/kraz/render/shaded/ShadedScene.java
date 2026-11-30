@@ -136,6 +136,9 @@ public final class ShadedScene implements AutoCloseable {
     /** The volumetric clouds' scale against Unbound's: above 1 makes them smaller, for a little world. */
     private float cloudScale = 1f;
 
+    /** Above 0: a sea of clouds instead, its shapes this many times their usual size. */
+    private float cloudSea;
+
     /** Screen-camera mode: the caller's world-to-GUI transform, its eye, and the sky's look direction. */
     private boolean screen;
     private boolean materials;
@@ -264,6 +267,15 @@ public final class ShadedScene implements AutoCloseable {
     /** The clouds smaller by {@code scale} (Unbound's are kilometres across; a map of floating islands wants tens of blocks). */
     public ShadedScene cloudScale(float scale) {
         cloudScale = Math.max(1e-3f, scale);
+        return this;
+    }
+
+    /**
+     * A closed sea of heaped clouds, lit and shadowed by the sun, around {@link #clouds} and seen from above, in place of
+     * Unbound's; {@code size} scales its shapes (1 suits a scene a few blocks across), 0 is off.
+     */
+    public ShadedScene cloudSea(float size) {
+        cloudSea = Math.max(0f, size);
         return this;
     }
 
@@ -512,7 +524,9 @@ public final class ShadedScene implements AutoCloseable {
         }
         hdr.resize(pw, ph);
         material.resize(pw, ph);
-        cloudTarget.resize((pw + 1) / 2, (ph + 1) / 2);
+        // the sea takes more work for each pixel, and is soft enough to do with fewer
+        int coarse = cloudSea > 0f ? 3 : 2;
+        cloudTarget.resize((pw + coarse - 1) / coarse, (ph + coarse - 1) / coarse);
         shaftTarget.resize((pw + 1) / 2, (ph + 1) / 2);
         ldr.resize(pw, ph);
         int bw = pw, bh = ph;
@@ -627,6 +641,7 @@ public final class ShadedScene implements AutoCloseable {
         RenderSystem.setShaderTexture(5, moonTexture);
         s.safeGetUniform("LightCount").set((float) lightCount);
         s.safeGetUniform("CloudScale").set(cloudScale);
+        s.safeGetUniform("CloudSea").set(cloudSea);
         RenderSystem.setShaderTexture(6, lightTexture);
         RenderSystem.setShaderTexture(7, material.texture());
         return s;
