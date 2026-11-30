@@ -29,6 +29,7 @@ public abstract class PosedElement<S extends PosedElement<S>> extends Transforme
     private float pivotHeight;
     private float hurt;
     private final Map<String, Vector3f> bones = new LinkedHashMap<>();
+    private final Map<String, Vector3f> moves = new LinkedHashMap<>();
     private final Set<String> knownBones = new LinkedHashSet<>();
 
     @SuppressWarnings("unchecked")
@@ -107,6 +108,27 @@ public abstract class PosedElement<S extends PosedElement<S>> extends Transforme
         return value == null ? new Vector3f() : new Vector3f(value);
     }
 
+    /** Moves one bone by an offset in model pixels, y down. */
+    public S setMove(String bone, float x, float y, float z) {
+        if (x == 0 && y == 0 && z == 0) {
+            moves.remove(bone);
+        } else {
+            moves.computeIfAbsent(bone, b -> new Vector3f()).set(x, y, z);
+        }
+        touch();
+        return self();
+    }
+
+    public Vector3f move(String bone) {
+        Vector3f value = moves.get(bone);
+        return value == null ? new Vector3f() : new Vector3f(value);
+    }
+
+    /** Bones moved from their place. */
+    public Map<String, Vector3f> moves() {
+        return Collections.unmodifiableMap(moves);
+    }
+
     /** Bones with a non-zero offset. */
     public Map<String, Vector3f> bones() {
         return Collections.unmodifiableMap(bones);
@@ -163,6 +185,10 @@ public abstract class PosedElement<S extends PosedElement<S>> extends Transforme
         if (id.startsWith("bone/")) {
             return boneProperty(id.substring(5));
         }
+        if (id.startsWith("move/")) {
+            String bone = id.substring(5);
+            return new ElementProperty<Vector3f>(id, Track.Type.VEC3, () -> move(bone), v -> setMove(bone, v.x, v.y, v.z));
+        }
         return super.property(id);
     }
 
@@ -210,8 +236,14 @@ public abstract class PosedElement<S extends PosedElement<S>> extends Transforme
         tag.putFloat("opacity", opacity);
         tag.putFloat("pivot_height", pivotHeight);
         tag.putFloat("hurt", hurt);
+        tag.put("bones", saveOffsets(bones));
+        tag.put("moves", saveOffsets(moves));
+        saveTransform(tag);
+    }
+
+    private static ListTag saveOffsets(Map<String, Vector3f> offsets) {
         ListTag list = new ListTag();
-        bones.forEach((bone, value) -> {
+        offsets.forEach((bone, value) -> {
             CompoundTag b = new CompoundTag();
             b.putString("bone", bone);
             b.putFloat("x", value.x);
@@ -219,8 +251,7 @@ public abstract class PosedElement<S extends PosedElement<S>> extends Transforme
             b.putFloat("z", value.z);
             list.add(b);
         });
-        tag.put("bones", list);
-        saveTransform(tag);
+        return list;
     }
 
     protected void loadPosed(CompoundTag tag) {
@@ -233,6 +264,11 @@ public abstract class PosedElement<S extends PosedElement<S>> extends Transforme
         for (int i = 0; i < list.size(); i++) {
             CompoundTag b = list.getCompound(i);
             setBone(b.getString("bone"), b.getFloat("x"), b.getFloat("y"), b.getFloat("z"));
+        }
+        ListTag moved = tag.getList("moves", Tag.TAG_COMPOUND);
+        for (int i = 0; i < moved.size(); i++) {
+            CompoundTag b = moved.getCompound(i);
+            setMove(b.getString("bone"), b.getFloat("x"), b.getFloat("y"), b.getFloat("z"));
         }
         loadTransform(tag);
     }

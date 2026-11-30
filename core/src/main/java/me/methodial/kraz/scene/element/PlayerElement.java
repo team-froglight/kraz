@@ -16,8 +16,13 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.PlayerSkin;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
@@ -50,6 +55,7 @@ public final class PlayerElement extends PosedElement<PlayerElement> {
     private float swing;
     private float breathing = 1;
     private float capeLift;
+    private ItemStack mainHand = ItemStack.EMPTY;
 
     private @Nullable PlayerModel<AbstractClientPlayer> wide, slim;
     private int generation = -1;
@@ -173,6 +179,17 @@ public final class PlayerElement extends PosedElement<PlayerElement> {
         return this;
     }
 
+    public ItemStack mainHand() {
+        return mainHand;
+    }
+
+    /** What the right hand holds. Saved by item only, without its components (they need a world's registries). */
+    public PlayerElement setMainHand(ItemStack stack) {
+        mainHand = stack;
+        touch();
+        return this;
+    }
+
     @Override
     protected void addProperties(List<ElementProperty<?>> list) {
         list.add(new ElementProperty<Float>("head_yaw", Track.Type.FLOAT, () -> headYaw, this::setHeadYaw));
@@ -218,6 +235,18 @@ public final class PlayerElement extends PosedElement<PlayerElement> {
         VertexConsumer vertices = context.buffers().getBuffer(type);
         model.renderToBuffer(pose, vertices, light, overlay, color);
 
+        if (!mainHand.isEmpty() && opacity() > 0.5f) {
+            // ItemInHandLayer's transform
+            pose.pushPose();
+            model.translateToHand(HumanoidArm.RIGHT, pose);
+            pose.mulPose(Axis.XP.rotationDegrees(-90));
+            pose.mulPose(Axis.YP.rotationDegrees(180));
+            pose.translate(1 / 16f, 0.125f, -0.625f);
+            Minecraft.getInstance().getItemRenderer().renderStatic(mainHand, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, light,
+                    OverlayTexture.NO_OVERLAY, pose, context.buffers(), null, 0);
+            pose.popPose();
+        }
+
         ModelPart cloak = BonePoser.bones(model).get("cloak");
         if (shown.capeTexture() != null && cloak != null) {
             pose.pushPose();
@@ -246,6 +275,9 @@ public final class PlayerElement extends PosedElement<PlayerElement> {
         model.rightLeg.xRot = Mth.cos(phase) * 1.4f * limbAmount;
         model.leftLeg.xRot = Mth.cos(phase + Mth.PI) * 1.4f * limbAmount;
 
+        if (!mainHand.isEmpty()) {
+            model.rightArm.xRot = model.rightArm.xRot * 0.5f - Mth.PI / 10;
+        }
         if (swing > 0 && swing < 1) {
             model.body.yRot = Mth.sin(Mth.sqrt(swing) * Mth.TWO_PI) * 0.2f;
             float turn = model.body.yRot;
@@ -321,6 +353,7 @@ public final class PlayerElement extends PosedElement<PlayerElement> {
         tag.putFloat("swing", swing);
         tag.putFloat("breathing", breathing);
         tag.putFloat("cape_lift", capeLift);
+        tag.putString("main_hand", BuiltInRegistries.ITEM.getKey(mainHand.getItem()).toString());
         savePosed(tag);
         return tag;
     }
@@ -338,6 +371,8 @@ public final class PlayerElement extends PosedElement<PlayerElement> {
         element.swing = tag.getFloat("swing");
         element.breathing = tag.contains("breathing") ? tag.getFloat("breathing") : 1;
         element.capeLift = tag.getFloat("cape_lift");
+        ResourceLocation held = ResourceLocation.tryParse(tag.getString("main_hand"));
+        element.mainHand = held == null ? ItemStack.EMPTY : new ItemStack(BuiltInRegistries.ITEM.get(held));
         element.loadPosed(tag);
         return element;
     }

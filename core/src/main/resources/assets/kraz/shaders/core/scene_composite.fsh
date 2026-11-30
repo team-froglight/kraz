@@ -291,7 +291,7 @@ vec4 GetVolumetricClouds(float cloudAltitude, vec3 nPlayerPos, float VdotS, floa
     vec3 cloudAmbientColor = ambientColor * (sunVisibility2 * (0.55 + vec3(0.2, 0.1, 0.0) * noonFactor) + 0.35);
     vec3 cloudLightColor = lightColor * (1.3 + vec3(0.1, -0.1, -0.3) * noonFactor);
 
-    const float stepMult = 32.0;
+    const float stepMult = 16.0;   // half Unbound's, and each step half as dense: fewer steps show up close
     int sampleCount = min(int(planeDistanceDif / stepMult + dither + 1.0), 64);
     vec3 traceAdd = nPlayerPos * stepMult;
     vec3 tracePos = cameraPos + minPlaneDistance * nPlayerPos;
@@ -322,7 +322,7 @@ vec4 GetVolumetricClouds(float cloudAltitude, vec3 nPlayerPos, float VdotS, floa
             float cloudFogFactor = pow2(pow1_5(clamp(distanceRatio, 0.0, 1.0))) * 0.69;
             colorSample = mix(cloudSkyColor, colorSample, cloudFogFactor * 0.69);
             volumetricClouds.rgb = mix(volumetricClouds.rgb, colorSample, 1.0 - min1(volumetricClouds.a));
-            volumetricClouds.a += opacityFactor * pow(cloudDistanceFactor, 0.5 + 10.0 * pow(abs(VdotSM1), 90.0));
+            volumetricClouds.a += 0.5 * opacityFactor * pow(cloudDistanceFactor, 0.5 + 10.0 * pow(abs(VdotSM1), 90.0));
             if (volumetricClouds.a > 0.9) {
                 volumetricClouds.a = 1.0;
                 break;
@@ -572,10 +572,10 @@ void main() {
         col = GetSky(skyUp, skySun, dither, true, true) + GetStars(skyV, skyUp, skySun);
         if (RoundSun > 0.5) col = roundSunMoon(col, skyV, skySun);
         else col += sunDisk(skyV) + moonDisk(skyV);
-        // worked out at half size, its steps dithered: four bilinear taps average the dither's 4 by 4 pattern away
+        // worked out at half size, its steps dithered: nine taps average the dither's pattern away
         vec2 t = 1.0 / vec2(textureSize(Sampler8, 0));
-        vec4 c = 0.25 * (texture(Sampler8, uv + t * vec2(-1.0, -1.0)) + texture(Sampler8, uv + t * vec2(1.0, -1.0))
-                + texture(Sampler8, uv + t * vec2(-1.0, 1.0)) + texture(Sampler8, uv + t * vec2(1.0, 1.0)));
+        vec4 c = vec4(0.0);
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) c += texture(Sampler8, uv + t * vec2(i, j) * 1.6) / 9.0;
         col = mix(col, c.rgb, c.a);
         behind = col = toLinear(col);
     }

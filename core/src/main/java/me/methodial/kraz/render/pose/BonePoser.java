@@ -93,6 +93,19 @@ public final class BonePoser {
         }
     }
 
+    /** Moves the bones of those names by offsets in model pixels; unknown names are ignored. */
+    public static void move(Map<String, ModelPart> bones, Map<String, Vector3f> offsets) {
+        for (Map.Entry<String, Vector3f> entry : offsets.entrySet()) {
+            ModelPart part = bones.get(entry.getKey());
+            if (part != null) {
+                Vector3f pixels = entry.getValue();
+                part.x += pixels.x;
+                part.y += pixels.y;
+                part.z += pixels.z;
+            }
+        }
+    }
+
     private static Map<String, ModelPart> discover(EntityModel<?> model) {
         Map<String, ModelPart> bones = new LinkedHashMap<>();
         Set<ModelPart> seen = Collections.newSetFromMap(new IdentityHashMap<>());

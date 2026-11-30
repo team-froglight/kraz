@@ -79,6 +79,7 @@ public final class ModelElement extends PosedElement<ModelElement> {
             Map<String, ModelPart> bones = BonePoser.bones(root);
             learnBones(bones.keySet());
             BonePoser.offset(bones, bones());
+            BonePoser.move(bones, moves());
             ResourceLocation texture = layers.get(i).texture;
             RenderType type = solid ? RenderType.entityCutoutNoCull(texture) : RenderType.entityTranslucent(texture);
             root.render(context.pose(), context.buffers().getBuffer(type), light, overlay, color);
