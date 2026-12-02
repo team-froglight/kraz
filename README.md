@@ -197,9 +197,9 @@ Each `ScenePart` can be drawn its own way, which is what a map of many islands (
 | Call | What it does | Cost of changing it |
 | --- | --- | --- |
 | `setTint(r, g, b)` | Multiplies the part's colour: highlights, pulses. | None, set it every frame. |
-| `setGrade(ColorGrade)` | A colour grade: haze, loss of colour, a multiplier. `ColorGrade.undiscovered(brightness, mist)` greys a part out. | None. |
+| `setGrade(ColorGrade)` | A colour grade: haze, loss of colour, a multiplier. `ColorGrade.undiscovered(brightness, mist)` greys a part out. Block entities and elements get only its multiplier. | None. |
 | `setEnvironment(SceneEnvironment)` | The part's own biome tints and shading, instead of the scene's. | Rebuilds the part. |
-| `setMaterials(boolean)` | Off, the shaded pipeline treats the part's water, lava and lights as plain surfaces (nothing glows). | Rebuilds the part. |
+| `setMaterials(boolean)` | Off, the shaded pipeline treats the part's water, lava and lights as plain surfaces (nothing glows). | Rebuilds the part if the scene bakes masks. |
 | `setGeometry(PartGeometry)` | Your own geometry (stylised water, waterfalls, decals), baked on Kraz's threads with the blocks and drawn exactly like them, masks included. | Rebuilds that geometry only. |
 
 `SceneRenderer.setCleanWater(true)` draws masked water as depth only, for a pipeline that shades water itself from

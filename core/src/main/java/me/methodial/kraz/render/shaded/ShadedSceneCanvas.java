@@ -137,7 +137,8 @@ public final class ShadedSceneCanvas implements AutoCloseable {
             Vector3f position = new Vector3f();
             net.minecraft.core.BlockPos.MutableBlockPos cursor = new net.minecraft.core.BlockPos.MutableBlockPos();
             for (ScenePart part : scene.parts()) {
-                if (!part.visible()) {
+                if (!part.visible() || !part.materials()) {
+                    // A part with materials off is all plain surfaces: its light sources light nothing.
                     continue;
                 }
                 Matrix4f matrix = part.matrix();

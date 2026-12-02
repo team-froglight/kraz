@@ -67,6 +67,22 @@ public final class SceneRenderer implements AutoCloseable {
     private boolean cleanWater;
     private float alpha = 1;
     private static float drawingAlpha = 1;
+    private static @org.jetbrains.annotations.Nullable Light drawingLight;
+
+    /**
+     * Sets the directional lights of the draw in progress again, for an element that had to change them (an item
+     * lit like an inventory slot). Outside a draw, the level's lights.
+     */
+    public static void restoreLights() {
+        if (drawingLight == Light.UNLIT) {
+            RenderSystem.setShaderLights(UNLIT_LIGHT, UNLIT_LIGHT_BACK);
+        } else if (drawingLight == Light.WORLD && Minecraft.getInstance().level != null
+                && Minecraft.getInstance().level.effects().constantAmbientLight()) {
+            Lighting.setupNetherLevel();
+        } else {
+            Lighting.setupLevel();
+        }
+    }
 
     public SceneRenderer(Scene scene) {
         this.scene = scene;
@@ -106,7 +122,7 @@ public final class SceneRenderer implements AutoCloseable {
             part.syncBlockEntities();
             PartMesh mesh = meshes.computeIfAbsent(part, PartMesh::new);
             part.matrix().invert(inverse).transformPosition(cameraPosition, local);
-            mesh.setMaterials(materialMasks);
+            mesh.setMaterials(materialMasks, cleanWater);
             mesh.update(local, wait, generation);
             meshesChanged |= mesh.changed();
         }
@@ -177,6 +193,8 @@ public final class SceneRenderer implements AutoCloseable {
         Minecraft mc = Minecraft.getInstance();
         float previousAlpha = drawingAlpha;
         drawingAlpha = alpha;
+        Light previousLight = drawingLight;
+        drawingLight = light;
 
         float fogStart = RenderSystem.getShaderFogStart();
         int previousLightmap = RenderHooks.lightmapOverride;
@@ -219,13 +237,14 @@ public final class SceneRenderer implements AutoCloseable {
             for (int i = translucentStart; translucent && i < layers.size(); i++) {
                 drawLayer(i, PartMesh.LAYERS.get(i), view, projection, Pass.ALL, null, Mode.NORMAL);
             }
-            if (translucent) {
-                // Water of parts that bake masks lives in its own slot: as water, or depth only for clean water.
-                drawLayer(PartMesh.WATER, RenderType.translucent(), view, projection, Pass.ALL, null,
-                        cleanWater ? Mode.DEPTH : Mode.NORMAL);
+            if (translucent && cleanWater) {
+                // Clean water is kept out of the translucent layer: only its depth, from the mask slot. (Without
+                // clean water that slot is only the mask, and the water is drawn sorted with the translucent layer.)
+                drawLayer(PartMesh.WATER, RenderType.translucent(), view, projection, Pass.ALL, null, Mode.DEPTH);
             }
         } finally {
             drawingAlpha = previousAlpha;
+            drawingLight = previousLight;
             RenderHooks.lightmapOverride = previousLightmap;
             RenderSystem.setShaderFogStart(fogStart);
             RenderSystem.setShaderColor(1, 1, 1, 1);
@@ -448,6 +467,16 @@ public final class SceneRenderer implements AutoCloseable {
             if (blockEntities.isEmpty() && part.elements().isEmpty()) {
                 continue;
             }
+            // Entity shaders know no grade: a tinted or graded part's block entities and elements get its tint times
+            // the grade's multiplier through the colour modulator, so they are flushed on their own.
+            me.methodial.kraz.scene.ColorGrade grade = part.grade();
+            float tintR = part.tintRed() * grade.red(), tintG = part.tintGreen() * grade.green(), tintB = part.tintBlue() * grade.blue();
+            boolean tinted = tintR != 1 || tintG != 1 || tintB != 1;
+            if (tinted) {
+                buffers.endBatch();
+                // Set from here on, so an element that flushes on its own is tinted too.
+                RenderSystem.setShaderColor(tintR, tintG, tintB, 1);
+            }
             pose.pushPose();
             pose.mulPose(part.matrix());
             for (BlockEntity blockEntity : new ArrayList<>(blockEntities.values())) {
@@ -482,6 +511,10 @@ public final class SceneRenderer implements AutoCloseable {
                 }
             }
             pose.popPose();
+            if (tinted) {
+                buffers.endBatch();
+                RenderSystem.setShaderColor(1, 1, 1, 1);
+            }
         }
         buffers.endBatch();
     }

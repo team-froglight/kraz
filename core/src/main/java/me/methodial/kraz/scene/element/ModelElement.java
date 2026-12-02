@@ -27,8 +27,12 @@ public final class ModelElement extends PosedElement<ModelElement> {
     private record Layer(ModelLayerLocation model, ResourceLocation texture) {
     }
 
+    /** A baked layer with its bones and all its parts, found once per bake instead of every frame. */
+    private record Baked(ModelPart root, Map<String, ModelPart> bones, List<ModelPart> all) {
+    }
+
     private final List<Layer> layers = new ArrayList<>();
-    private @Nullable List<ModelPart> baked;
+    private @Nullable List<Baked> baked;
     private int generation = -1;
 
     private ModelElement() {
@@ -56,13 +60,16 @@ public final class ModelElement extends PosedElement<ModelElement> {
         baked = null;
     }
 
-    private List<ModelPart> bake() {
+    private List<Baked> bake() {
         // Baked layers belong to the resources they were loaded from.
         if (baked == null || generation != KrazClient.resourceGeneration()) {
             generation = KrazClient.resourceGeneration();
-            List<ModelPart> parts = new ArrayList<>();
+            List<Baked> parts = new ArrayList<>();
             for (Layer layer : layers) {
-                parts.add(Minecraft.getInstance().getEntityModels().bakeLayer(layer.model));
+                ModelPart root = Minecraft.getInstance().getEntityModels().bakeLayer(layer.model);
+                Map<String, ModelPart> bones = BonePoser.bones(root);
+                learnBones(bones.keySet());
+                parts.add(new Baked(root, bones, root.getAllParts().toList()));
             }
             baked = parts;
         }
@@ -71,13 +78,15 @@ public final class ModelElement extends PosedElement<ModelElement> {
 
     @Override
     protected void draw(Context context, int light, int overlay, int color) {
-        List<ModelPart> parts = bake();
+        List<Baked> parts = bake();
         boolean solid = opacity() >= 1;
         for (int i = 0; i < parts.size(); i++) {
-            ModelPart root = parts.get(i);
-            root.getAllParts().forEach(ModelPart::resetPose);
-            Map<String, ModelPart> bones = BonePoser.bones(root);
-            learnBones(bones.keySet());
+            Baked layer = parts.get(i);
+            ModelPart root = layer.root();
+            for (ModelPart part : layer.all()) {
+                part.resetPose();
+            }
+            Map<String, ModelPart> bones = layer.bones();
             BonePoser.offset(bones, bones());
             BonePoser.move(bones, moves());
             ResourceLocation texture = layers.get(i).texture;

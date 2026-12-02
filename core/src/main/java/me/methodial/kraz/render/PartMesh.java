@@ -124,6 +124,8 @@ final class PartMesh implements AutoCloseable {
     private final boolean[] layerUsed = new boolean[SLOTS];
     private int resourceGeneration = -1;
     private boolean materials;
+    /** Water baked only into the WATER slot (drawn depth only), for a scene that shades water itself. */
+    private boolean cleanWater;
     private boolean changedLastUpdate;
 
     /** The part's own geometry ({@link PartGeometry}), in one section at the part's origin, never frustum-culled. */
@@ -140,24 +142,26 @@ final class PartMesh implements AutoCloseable {
     }
 
     /**
-     * Whether the scene bakes material masks; the part's own {@link ScenePart#materials()} must agree too. Changing
-     * what is baked rebuilds everything.
+     * Whether the scene bakes material masks, and whether it shades water itself (clean water); the part's own
+     * {@link ScenePart#materials()} must agree too. Changing what is baked rebuilds everything.
      */
-    void setMaterials(boolean on) {
+    void setMaterials(boolean on, boolean clean) {
         boolean effective = on && part.materials();
-        if (materials != effective) {
+        boolean effectiveClean = effective && clean;
+        if (materials != effective || cleanWater != effectiveClean) {
             materials = effective;
+            cleanWater = effectiveClean;
             part.store().markAllDirty();
         }
     }
 
-    /** Whether this part's water, lava and light sources are baked as masks (and its water kept out of the translucent layer). */
+    /** Whether this part's water, lava and light sources are baked as masks. */
     boolean materials() {
         return materials;
     }
 
     void update(Vector3f cameraLocal, boolean wait, int currentResourceGeneration) {
-        boolean withMaterials = materials;
+        boolean withMaterials = materials, clean = cleanWater;
         BlockStore store = part.store();
         changedLastUpdate = false;
         if (resourceGeneration != currentResourceGeneration) {
@@ -180,12 +184,12 @@ final class PartMesh implements AutoCloseable {
                 BlockStore.Snapshot snapshot = store.snapshot(key);
                 Vector3f sortFrom = new Vector3f(cameraLocal);
                 pending.add(wait
-                        ? CompletableFuture.completedFuture(build(snapshot, key, version, sortFrom, withMaterials))
-                        : CompletableFuture.supplyAsync(() -> build(snapshot, key, version, sortFrom, withMaterials), WORKERS));
+                        ? CompletableFuture.completedFuture(build(snapshot, key, version, sortFrom, withMaterials, clean))
+                        : CompletableFuture.supplyAsync(() -> build(snapshot, key, version, sortFrom, withMaterials, clean), WORKERS));
             }
             dirty.clear();
         }
-        updateCustom(cameraLocal, wait, withMaterials);
+        updateCustom(cameraLocal, wait, withMaterials, clean);
         for (Iterator<CompletableFuture<Built>> it = pending.iterator(); it.hasNext(); ) {
             CompletableFuture<Built> future = it.next();
             if (!wait && !future.isDone()) {
@@ -208,17 +212,19 @@ final class PartMesh implements AutoCloseable {
         return !pending.isEmpty() || customPending != null;
     }
 
-    /** Rebuilds the part's own geometry when it, the masks or the resources changed, and uploads it once built. */
-    private void updateCustom(Vector3f cameraLocal, boolean wait, boolean withMaterials) {
+    /**
+     * Rebuilds the part's own geometry when it, the masks or the resources changed, and uploads it once built. Only
+     * one build is in flight at a time: a change made meanwhile is built once that one has landed, so geometry set
+     * every frame still reaches the GPU instead of each build being thrown away for the next.
+     */
+    private void updateCustom(Vector3f cameraLocal, boolean wait, boolean withMaterials, boolean clean) {
+        landCustom(wait);
         PartGeometry geometry = part.geometry();
-        long from = ((long) part.geometryRevision() << 32) ^ ((long) resourceGeneration << 1) ^ (withMaterials ? 1 : 0);
-        if (from != customBuiltFrom) {
+        long from = ((long) part.geometryRevision() << 32) ^ ((long) resourceGeneration << 2)
+                ^ (withMaterials ? 1 : 0) ^ (clean ? 2 : 0);
+        if (from != customBuiltFrom && customPending == null) {
             customBuiltFrom = from;
             int version = ++customVersion;
-            if (customPending != null) {
-                customPending.thenAccept(Built::free);
-                customPending = null;
-            }
             if (geometry == null) {
                 if (custom != null) {
                     custom.close();
@@ -228,10 +234,15 @@ final class PartMesh implements AutoCloseable {
             } else {
                 Vector3f sortFrom = new Vector3f(cameraLocal);
                 customPending = wait
-                        ? CompletableFuture.completedFuture(buildCustom(geometry, version, sortFrom, withMaterials))
-                        : CompletableFuture.supplyAsync(() -> buildCustom(geometry, version, sortFrom, withMaterials), WORKERS);
+                        ? CompletableFuture.completedFuture(buildCustom(geometry, version, sortFrom, withMaterials, clean))
+                        : CompletableFuture.supplyAsync(() -> buildCustom(geometry, version, sortFrom, withMaterials, clean), WORKERS);
             }
+            landCustom(wait);
         }
+    }
+
+    /** Uploads the custom build in flight if it is done (or waits for it). */
+    private void landCustom(boolean wait) {
         if (customPending != null && (wait || customPending.isDone())) {
             CompletableFuture<Built> future = customPending;
             customPending = null;
@@ -360,7 +371,7 @@ final class PartMesh implements AutoCloseable {
         }
     }
 
-    private static Built build(BlockStore.Snapshot region, long key, int version, Vector3f cameraLocal, boolean materials) {
+    private static Built build(BlockStore.Snapshot region, long key, int version, Vector3f cameraLocal, boolean materials, boolean clean) {
         Built built = new Built(key, version);
         BlockState[] states = region.centerStates();
         if (states == null) {
@@ -387,15 +398,16 @@ final class PartMesh implements AutoCloseable {
                     if (!fluid.isEmpty()) {
                         // The liquid renderer emits section-relative coordinates on its own.
                         boolean water = fluid.is(net.minecraft.tags.FluidTags.WATER);
-                        if (materials && water) {
-                            // With masks, water lives in its own slot only: drawn as water, or depth only for a
-                            // scene that shades it itself (SceneRenderer#setCleanWater), and as the water mask.
-                            dispatcher.renderLiquid(pos, region, builder(built, builders, WATER), state, fluid);
-                        } else {
+                        if (!(clean && water)) {
+                            // Visible water stays in the translucent layer, depth-sorted with glass and ice.
                             dispatcher.renderLiquid(pos, region, builder(built, builders, ItemBlockRenderTypes.getRenderLayer(fluid)), state, fluid);
-                            if (materials && fluid.is(net.minecraft.tags.FluidTags.LAVA)) {
-                                dispatcher.renderLiquid(pos, region, builder(built, builders, LAVA), state, fluid);
-                            }
+                        }
+                        if (materials && water) {
+                            // The water mask; for clean water (SceneRenderer#setCleanWater) also drawn depth only,
+                            // since the scene shades the water itself.
+                            dispatcher.renderLiquid(pos, region, builder(built, builders, WATER), state, fluid);
+                        } else if (materials && fluid.is(net.minecraft.tags.FluidTags.LAVA)) {
+                            dispatcher.renderLiquid(pos, region, builder(built, builders, LAVA), state, fluid);
                         }
                     }
                     if (state.getRenderShape() == RenderShape.MODEL) {
@@ -449,7 +461,7 @@ final class PartMesh implements AutoCloseable {
     }
 
     /** The part's own geometry, through a {@link PartGeometry.Sink} over this part's slots. */
-    private static Built buildCustom(PartGeometry geometry, int version, Vector3f cameraLocal, boolean materials) {
+    private static Built buildCustom(PartGeometry geometry, int version, Vector3f cameraLocal, boolean materials, boolean clean) {
         Built built = new Built(CUSTOM_KEY, version);
         BufferBuilder[] builders = new BufferBuilder[SLOTS];
         PartGeometry.Sink sink = new PartGeometry.Sink() {
@@ -460,7 +472,15 @@ final class PartMesh implements AutoCloseable {
 
             @Override
             public com.mojang.blaze3d.vertex.VertexConsumer water() {
-                return materials ? builder(built, builders, WATER) : builder(built, builders, RenderType.translucent());
+                if (!materials) {
+                    return builder(built, builders, RenderType.translucent());
+                }
+                if (clean) {
+                    return builder(built, builders, WATER);
+                }
+                // Sorted translucent water, plus its mask.
+                return com.mojang.blaze3d.vertex.VertexMultiConsumer.create(
+                        builder(built, builders, RenderType.translucent()), builder(built, builders, WATER));
             }
 
             @Override
@@ -473,11 +493,14 @@ final class PartMesh implements AutoCloseable {
         };
         try {
             geometry.write(sink);
+            // Inside the try too: an unfinished vertex only shows up when the buffers are built.
+            finish(built, builders, cameraLocal, 0, 0, 0);
+            return built;
         } catch (Exception e) {
             LOGGER.error("Kraz: part geometry failed to write", e);
+            built.free();
+            return new Built(CUSTOM_KEY, version);
         }
-        finish(built, builders, cameraLocal, 0, 0, 0);
-        return built;
     }
 
     /** Takes vertices and keeps none: masks of a part that bakes none. */

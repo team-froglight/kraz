@@ -98,16 +98,7 @@ public final class SceneIO {
         tag.putInt("kraz_version", FORMAT_VERSION);
         tag.putInt("background", scene.background());
 
-        SceneEnvironment env = scene.environment();
-        CompoundTag envTag = new CompoundTag();
-        envTag.putString("light_mode", env.lightMode().name());
-        envTag.putFloat("sky_brightness", env.skyBrightness());
-        envTag.putFloat("gamma", env.gamma());
-        envTag.putBoolean("shade", env.shade());
-        envTag.putInt("grass", env.grassColor());
-        envTag.putInt("foliage", env.foliageColor());
-        envTag.putInt("water", env.waterColor());
-        tag.put("environment", envTag);
+        tag.put("environment", saveEnvironment(scene.environment()));
 
         SceneCamera camera = scene.camera();
         CompoundTag cameraTag = new CompoundTag();
@@ -129,6 +120,77 @@ public final class SceneIO {
         return tag;
     }
 
+    private static CompoundTag saveEnvironment(SceneEnvironment env) {
+        CompoundTag envTag = new CompoundTag();
+        envTag.putString("light_mode", env.lightMode().name());
+        envTag.putFloat("sky_brightness", env.skyBrightness());
+        envTag.putFloat("gamma", env.gamma());
+        envTag.putBoolean("shade", env.shade());
+        envTag.putInt("grass", env.grassColor());
+        envTag.putInt("foliage", env.foliageColor());
+        envTag.putInt("water", env.waterColor());
+        return envTag;
+    }
+
+    private static SceneEnvironment loadEnvironment(CompoundTag envTag) {
+        SceneEnvironment.LightMode mode;
+        try {
+            mode = SceneEnvironment.LightMode.valueOf(envTag.getString("light_mode"));
+        } catch (IllegalArgumentException e) {
+            mode = SceneEnvironment.LightMode.FULL_BRIGHT;
+        }
+        return new SceneEnvironment(mode, envTag.getFloat("sky_brightness"), envTag.getFloat("gamma"),
+                envTag.getBoolean("shade"), envTag.getInt("grass"), envTag.getInt("foliage"), envTag.getInt("water"));
+    }
+
+    /** A part's look: its own environment, tint, grade and materials (its geometry is runtime-only). */
+    private static void savePartLook(ScenePart part, CompoundTag tag) {
+        if (part.hasOwnEnvironment()) {
+            tag.put("environment", saveEnvironment(part.environment()));
+        }
+        if (part.tintRed() != 1 || part.tintGreen() != 1 || part.tintBlue() != 1) {
+            tag.put("tint", floats(part.tintRed(), part.tintGreen(), part.tintBlue()));
+        }
+        ColorGrade grade = part.grade();
+        if (!grade.equals(ColorGrade.NONE)) {
+            CompoundTag g = new CompoundTag();
+            g.putFloat("desaturate", grade.desaturate());
+            g.putFloat("mist", grade.mist());
+            g.putInt("mist_rgb", grade.mistRgb());
+            g.put("multiply", floats(grade.red(), grade.green(), grade.blue()));
+            tag.put("grade", g);
+        }
+        if (!part.materials()) {
+            tag.putBoolean("materials", false);
+        }
+    }
+
+    private static void loadPartLook(ScenePart part, CompoundTag tag) {
+        if (tag.contains("environment", Tag.TAG_COMPOUND)) {
+            part.setEnvironment(loadEnvironment(tag.getCompound("environment")));
+        }
+        ListTag tint = tag.getList("tint", Tag.TAG_FLOAT);
+        if (tint.size() == 3) {
+            part.setTint(tint.getFloat(0), tint.getFloat(1), tint.getFloat(2));
+        }
+        if (tag.contains("grade", Tag.TAG_COMPOUND)) {
+            CompoundTag g = tag.getCompound("grade");
+            ListTag mul = g.getList("multiply", Tag.TAG_FLOAT);
+            boolean hasMul = mul.size() == 3;
+            part.setGrade(new ColorGrade(g.getFloat("desaturate"), g.getFloat("mist"), g.getInt("mist_rgb"),
+                    hasMul ? mul.getFloat(0) : 1, hasMul ? mul.getFloat(1) : 1, hasMul ? mul.getFloat(2) : 1));
+        }
+        part.setMaterials(!tag.contains("materials") || tag.getBoolean("materials"));
+    }
+
+    private static ListTag floats(float... values) {
+        ListTag list = new ListTag();
+        for (float value : values) {
+            list.add(net.minecraft.nbt.FloatTag.valueOf(value));
+        }
+        return list;
+    }
+
     private static CompoundTag savePart(ScenePart part) {
         CompoundTag tag = new CompoundTag();
         tag.putString("name", part.name());
@@ -139,6 +201,7 @@ public final class SceneIO {
         tag.putFloat("scale", part.scale());
         tag.putFloat("alpha", part.alpha());
         tag.putBoolean("visible", part.visible());
+        savePartLook(part, tag);
 
         // Blocks as a palette plus two parallel arrays; gzip takes care of the rest.
         Object2IntOpenHashMap<BlockState> paletteIndex = new Object2IntOpenHashMap<>();
@@ -191,14 +254,7 @@ public final class SceneIO {
 
         CompoundTag envTag = tag.getCompound("environment");
         if (!envTag.isEmpty()) {
-            SceneEnvironment.LightMode mode;
-            try {
-                mode = SceneEnvironment.LightMode.valueOf(envTag.getString("light_mode"));
-            } catch (IllegalArgumentException e) {
-                mode = SceneEnvironment.LightMode.FULL_BRIGHT;
-            }
-            scene.setEnvironment(new SceneEnvironment(mode, envTag.getFloat("sky_brightness"), envTag.getFloat("gamma"),
-                    envTag.getBoolean("shade"), envTag.getInt("grass"), envTag.getInt("foliage"), envTag.getInt("water")));
+            scene.setEnvironment(loadEnvironment(envTag));
         }
 
         ListTag parts = tag.getList("parts", Tag.TAG_COMPOUND);
@@ -235,6 +291,7 @@ public final class SceneIO {
         part.setScale(tag.contains("scale") ? tag.getFloat("scale") : 1.0f);
         part.setAlpha(tag.contains("alpha") ? tag.getFloat("alpha") : 1.0f);
         part.setVisible(!tag.contains("visible") || tag.getBoolean("visible"));
+        loadPartLook(part, tag);
 
         List<BlockState> palette = readPalette(tag.getList("palette", Tag.TAG_COMPOUND));
         long[] positions = tag.getLongArray("positions");

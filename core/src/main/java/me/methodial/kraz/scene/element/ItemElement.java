@@ -1,6 +1,5 @@
 package me.methodial.kraz.scene.element;
 
-import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -82,7 +81,8 @@ public final class ItemElement extends TransformedElement<ItemElement> {
             RenderSystem.setShaderLights(a, b);
             itemRenderer.render(stack, displayContext, false, pose, batch, 0xF000F0, OverlayTexture.NO_OVERLAY, model);
             batch.endBatch();
-            Lighting.setupLevel();
+            // Back to the lights of the draw in progress (an unlit shaded pass has its own).
+            me.methodial.kraz.render.SceneRenderer.restoreLights();
         } else {
             itemRenderer.renderStatic(stack, displayContext, light(context), OverlayTexture.NO_OVERLAY, pose, context.buffers(), context.part().level(), 0);
         }

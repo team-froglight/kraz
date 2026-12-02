@@ -69,11 +69,36 @@ public final class PlayerElement extends PosedElement<PlayerElement> {
         return profile;
     }
 
-    /** Whose skin to show; {@code null} for the local player's. */
+    /**
+     * Whose skin to show; {@code null} for the local player's. A profile without its {@code textures} property (just a
+     * UUID and name) is looked up from the session service in the background, and the skin appears once it arrives.
+     */
     public PlayerElement setProfile(@Nullable GameProfile profile) {
         this.profile = profile;
+        resolving = null;
         touch();
         return this;
+    }
+
+    private @Nullable GameProfile resolving;
+
+    /** Fetches the textures of a bare profile once; swaps the filled-in profile in on the render thread. */
+    private void resolve(GameProfile bare) {
+        if (resolving == bare || bare.getId() == null) {
+            return;
+        }
+        resolving = bare;
+        Minecraft mc = Minecraft.getInstance();
+        java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> mc.getMinecraftSessionService().fetchProfile(bare.getId(), false), net.minecraft.Util.backgroundExecutor())
+                .thenAcceptAsync(result -> {
+                    if (result != null && profile == bare && result.profile().getProperties().containsKey("textures")) {
+                        profile = result.profile();
+                        resolving = null;
+                        touch();
+                    }
+                }, mc)
+                .exceptionally(e -> null);
     }
 
     /** Shows exactly this skin whatever the profile, for previews; {@code null} to go by the profile again. */
@@ -89,6 +114,9 @@ public final class PlayerElement extends PosedElement<PlayerElement> {
             return skin;
         }
         Minecraft mc = Minecraft.getInstance();
+        if (profile != null && !profile.getProperties().containsKey("textures")) {
+            resolve(profile);
+        }
         return mc.getSkinManager().getInsecureSkin(profile != null ? profile : mc.getGameProfile());
     }
 
@@ -344,6 +372,14 @@ public final class PlayerElement extends PosedElement<PlayerElement> {
         if (profile != null) {
             tag.putUUID("profile", profile.getId());
             tag.putString("profile_name", profile.getName());
+            // The skin and cape live in the textures property: without it a reloaded player wears the default skin.
+            for (com.mojang.authlib.properties.Property property : profile.getProperties().get("textures")) {
+                tag.putString("profile_textures", property.value());
+                if (property.signature() != null) {
+                    tag.putString("profile_textures_signature", property.signature());
+                }
+                break;
+            }
         }
         tag.putFloat("head_yaw", headYaw);
         tag.putFloat("head_pitch", headPitch);
@@ -362,6 +398,11 @@ public final class PlayerElement extends PosedElement<PlayerElement> {
         PlayerElement element = new PlayerElement();
         if (tag.hasUUID("profile")) {
             element.profile = new GameProfile(tag.getUUID("profile"), tag.getString("profile_name"));
+            if (tag.contains("profile_textures")) {
+                element.profile.getProperties().put("textures", new com.mojang.authlib.properties.Property("textures",
+                        tag.getString("profile_textures"),
+                        tag.contains("profile_textures_signature") ? tag.getString("profile_textures_signature") : null));
+            }
         }
         element.headYaw = tag.getFloat("head_yaw");
         element.headPitch = tag.getFloat("head_pitch");

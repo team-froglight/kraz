@@ -77,7 +77,10 @@ public final class ScenePart {
         return environment != null;
     }
 
-    /** Multiplies the colour of this part's blocks when drawn (1, 1, 1 for none). Free to change every frame. */
+    /**
+     * Multiplies the colour of this part's blocks, block entities and elements when drawn (1, 1, 1 for none). Free to
+     * change every frame.
+     */
     public ScenePart setTint(float red, float green, float blue) {
         if (tintR != red || tintG != green || tintB != blue) {
             tintR = red;
@@ -100,7 +103,10 @@ public final class ScenePart {
         return tintB;
     }
 
-    /** A colour grade for this part's blocks, applied while drawing; {@code null} or {@link ColorGrade#NONE} for none. */
+    /**
+     * A colour grade for this part, applied while drawing; {@code null} or {@link ColorGrade#NONE} for none. Blocks get
+     * all of it; block entities and elements (drawn with entity shaders) only its colour multiplier.
+     */
     public ScenePart setGrade(@Nullable ColorGrade value) {
         ColorGrade next = value == null ? ColorGrade.NONE : value;
         if (!next.equals(grade)) {
@@ -120,8 +126,8 @@ public final class ScenePart {
      */
     public ScenePart setMaterials(boolean value) {
         if (materials != value) {
+            // PartMesh rebuilds when what it bakes actually changes (the scene may bake no masks at all).
             materials = value;
-            store.markAllDirty();
             version++;
         }
         return this;

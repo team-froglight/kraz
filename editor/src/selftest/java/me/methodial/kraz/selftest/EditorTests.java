@@ -1095,7 +1095,7 @@ final class EditorTests {
         var view = KrazSelfTest.uiButton(editor.ui().rootNode(), "View in world");
         c.check("the world panel offers View in world", view != null);
         c.check("...and the projection settings", hasText(editor.ui().rootNode(), "Scale") && hasText(editor.ui().rootNode(), "Facing"));
-        c.check("the World button shows the scene is projected", button("World").node().hasCls("on"));
+        c.check("the World button shows the scene is projected", button("World").node().hasCls("primary"));
         if (view != null) {
             KrazSelfTest.uiClick(view);
         }

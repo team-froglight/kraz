@@ -770,7 +770,7 @@ public final class EditorModel {
                 case FLOAT -> {
                     ElementProperty<Float> p = (ElementProperty<Float>) property;
                     float step = switch (property.id()) {
-                        case "scale", "limb_amount" -> 0.1f;
+                        case "scale", "limb_amount", "flash", "opacity", "squash", "hurt", "sneak", "swing", "breathing" -> 0.1f;
                         case "limb_swing" -> 0.5f;
                         default -> 5;
                     };

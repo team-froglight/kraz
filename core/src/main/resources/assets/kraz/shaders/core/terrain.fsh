@@ -13,7 +13,7 @@ uniform float FogStart;
 uniform float FogEnd;
 uniform vec4 FogColor;
 uniform float AlphaCutoff;
-uniform vec4 Flat;      // alpha above 0: no texture, the vertex colour times this at this opacity (water's mask)
+uniform vec4 Flat;      // alpha above 0: no texture, the modulator times this at the vertex alpha times this (water's mask)
 uniform vec4 Grade;     // x: desaturate, y: mist
 uniform vec3 GradeMist;
 uniform vec3 GradeMul;
@@ -28,7 +28,8 @@ const vec3 LUMA = vec3(0.299, 0.587, 0.114);
 
 void main() {
     vec4 color = texture(Sampler0, texCoord0) * vertexColor * ColorModulator;
-    if (Flat.a > 0.0) color = vec4(vertexColor.rgb * ColorModulator.rgb * Flat.rgb, vertexColor.a * Flat.a);
+    // the mask's colour is constant; only the vertex alpha (how much water) comes from the geometry
+    if (Flat.a > 0.0) color = vec4(ColorModulator.rgb * Flat.rgb, vertexColor.a * Flat.a);
     if (color.a < AlphaCutoff) {
         discard;
     }
