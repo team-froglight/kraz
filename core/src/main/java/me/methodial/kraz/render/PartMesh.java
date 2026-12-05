@@ -393,6 +393,7 @@ final class PartMesh implements AutoCloseable {
                 }
                 int lx = i & 15, ly = i >> 8, lz = (i >> 4) & 15;
                 pos.set(ox + lx, oy + ly, oz + lz);
+                region.leavesSolid = false;
                 try {
                     FluidState fluid = state.getFluidState();
                     if (!fluid.isEmpty()) {
@@ -415,6 +416,7 @@ final class PartMesh implements AutoCloseable {
                         var model = dispatcher.getBlockModel(state);
                         var modelData = model.getModelData(region, pos, state, region.getModelData(pos));
                         random.setSeed(state.getSeed(pos));
+                        region.leavesSolid = state.is(net.minecraft.tags.BlockTags.LEAVES);
                         for (RenderType type : model.getRenderTypes(state, random, modelData)) {
                             pose.pushPose();
                             pose.translate(lx, ly, lz);
@@ -435,6 +437,7 @@ final class PartMesh implements AutoCloseable {
             }
         } finally {
             ModelBlockRenderer.clearCache();
+            region.leavesSolid = false;
         }
 
         finish(built, builders, cameraLocal, ox, oy, oz);

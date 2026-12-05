@@ -356,8 +356,12 @@ float seaBillow(vec3 p) { return 1.0 - abs(seaNoise(p) * 2.0 - 1.0); }
 /** Bottom and top of the layer. */
 vec2 seaLayer() { return vec2(CloudHeight - 7.0, CloudHeight + 8.0); }
 
-/** How much cloud there is at a point: 1 dense, 0 none, and below 0 how far above it all this is (in layers). Far off the small shapes are left out. */
-float seaDensity(vec3 p, int octaves) {
+/**
+ * How much cloud there is at a point: 1 dense, 0 none, and below 0 how far above it all this is (in layers). Far off the
+ * small shapes are left out: [detail] counts the heaps' layers, the last of them by its fraction, so they fade out as the
+ * camera draws away instead of all at once (a step in how bright the sea was, at each of a few distances).
+ */
+float seaDensity(vec3 p, float detail) {
     vec2 layer = seaLayer();
     float h = (p.y - layer.x) / (layer.y - layer.x);
     if (h < 0.0) return 1.0;
@@ -367,11 +371,16 @@ float seaDensity(vec3 p, int octaves) {
     float body = (top - h) * 1.5;
     if (body < -0.8) return (body + 0.7) / 1.5;
     // heaps on heaps, each rounded off
+    // a layer left out counts as its average, so taking it away changes the shapes but not how much cloud there is
     float heap = seaBillow(q / 10.0) * 0.5;
-    if (octaves > 1) heap += seaBillow(q / 4.3 + 7.0) * 0.3;
-    if (octaves > 2) heap += seaBillow(q / 1.9 + 13.0) * 0.17;
-    if (octaves > 3) heap += seaBillow(q / 0.85 + 23.0) * 0.1;
-    if (octaves > 4) heap += seaNoise(q / 0.4 + 31.0) * 0.07;
+    float w = clamp(detail - 1.0, 0.0, 1.0);
+    if (w > 0.0) heap += mix(0.5, seaBillow(q / 4.3 + 7.0), w) * 0.3; else heap += 0.15;
+    w = clamp(detail - 2.0, 0.0, 1.0);
+    if (w > 0.0) heap += mix(0.5, seaBillow(q / 1.9 + 13.0), w) * 0.17; else heap += 0.085;
+    w = clamp(detail - 3.0, 0.0, 1.0);
+    if (w > 0.0) heap += mix(0.5, seaBillow(q / 0.85 + 23.0), w) * 0.1; else heap += 0.05;
+    w = clamp(detail - 4.0, 0.0, 1.0);
+    if (w > 0.0) heap += mix(0.5, seaNoise(q / 0.4 + 31.0), w) * 0.07; else heap += 0.035;
     return clamp((body + (heap - 0.58) * 1.45) * 4.0, 0.0, 1.0);
 }
 
@@ -381,6 +390,9 @@ vec4 seaOfClouds(vec3 ro, vec3 rd, float dither) {
     float VdotS = dot(rd, SunDir);
     if (rd.y > -0.0005) return vec4(GetSky(rd.y, VdotS, dither, true, false), 0.0);
     float t = max((layer.y - ro.y) / rd.y, 0.0);
+    // where the ray comes into the clouds: the haze is counted from there, not from the camera, so coming closer or
+    // drawing away (a zoom) leaves their colour as it is; only far towards the horizon do they give way to the sky
+    float entry = t;
     float end = (layer.x - ro.y) / rd.y;
     // far off the sea becomes the sky it meets
     vec3 far = GetSky(max(rd.y, -0.02), VdotS, dither, true, false);
@@ -400,15 +412,14 @@ vec4 seaOfClouds(vec3 ro, vec3 rd, float dither) {
     t += stepLength * dither;
     for (int i = 0; i < 72; i++) {
         vec3 p = ro + rd * t;
-        int octaves = t < 34.0 ? 5 : t < 70.0 ? 4 : t < 170.0 ? 3 : 2;
-        float d = seaDensity(p, octaves);
+        float d = seaDensity(p, clamp(6.0 - log2(max(t, 1.0) / 17.0), 2.0, 5.0));
         if (d > 0.003) {
             // how much cloud lies between here and the light
             float shade = 0.0;
-            shade += max0(seaDensity(p + toLight * 1.0, 3)) * 1.1;
+            shade += max0(seaDensity(p + toLight * 1.0, 3.0)) * 1.1;
             if (through > 0.12) {
-                shade += max0(seaDensity(p + toLight * 3.2, 2)) * 2.2;
-                shade += max0(seaDensity(p + toLight * 7.0, 1)) * 3.6;
+                shade += max0(seaDensity(p + toLight * 3.2, 2.0)) * 2.2;
+                shade += max0(seaDensity(p + toLight * 7.0, 1.0)) * 3.6;
             } else shade *= 2.0;
             float lit = exp(-shade * 0.95) * 0.85 + exp(-shade * 0.2) * 0.15;
             float h = clamp((p.y - layer.x) / (layer.y - layer.x), 0.0, 1.0);
@@ -430,7 +441,7 @@ vec4 seaOfClouds(vec3 ro, vec3 rd, float dither) {
     // below there is only more cloud, in shade
     col += mix(ambientLow, far * 0.8, 0.45) * through;
     depth += min(t, reach) * through;
-    float haze = 1.0 - exp(-pow(depth / 260.0, 1.5));
+    float haze = max(1.0 - exp(-pow(max(depth - entry, 0.0) / 260.0, 1.5)), smoothstep(reach * 0.45, reach, entry));
     return vec4(mix(col, far, haze), 1.0);
 }
 

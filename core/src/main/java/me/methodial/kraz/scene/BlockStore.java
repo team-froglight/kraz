@@ -334,6 +334,14 @@ public final class BlockStore extends BlockView {
 
     /** Immutable 3×3×3 section neighbourhood; safe to read from any thread. */
     public static final class Snapshot extends BlockView {
+        /**
+         * While a leaves block is meshed (set by the mesher, {@code PartMesh}), the leaves beside it read as solid, so the faces between them are left out:
+         * vanilla never culls leaves against leaves, and every canopy was meshed through, its inside showing between
+         * the leaves' gaps. Light and colour still read the real blocks.
+         */
+        public boolean leavesSolid;
+        private static final BlockState SOLID = Blocks.STONE.defaultBlockState();
+
         private final int sx, sy, sz;
         private final BlockState[][] arrays;
         private final SceneEnvironment environment;
@@ -380,7 +388,8 @@ public final class BlockStore extends BlockView {
                 return AIR;
             }
             BlockState state = states[index(x, y, z)];
-            return state == null ? AIR : state;
+            if (state == null) return AIR;
+            return leavesSolid && state.is(net.minecraft.tags.BlockTags.LEAVES) ? SOLID : state;
         }
 
         @Override
